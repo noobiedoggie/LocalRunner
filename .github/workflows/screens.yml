@@ -3,7 +3,7 @@ name: Screens
 # Renders every screen with Paparazzi (no device needed) and publishes the PNGs to the "screens" release.
 on:
   push:
-    paths: ["app/src/main/java/**", "app/src/main/res/**", "app/src/screens/**", ".github/workflows/screens.yml"]
+    paths: ["app/**", "*.gradle.kts", "gradle/**", ".github/workflows/screens.yml"]
   workflow_dispatch:
 
 permissions:
@@ -35,7 +35,7 @@ jobs:
       - name: Report errors
         if: failure()
         run: |
-          msg=$( (grep -E "^e: |error:|Exception|FAILED|expected:" screens.log; grep -A8 "What went wrong" screens.log) | head -80 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')
+          msg=$( (grep -h -A12 "<failure" app/build/test-results/*/*.xml | head -40; grep -E "^e: |error:|FAILED" screens.log; grep -A8 "What went wrong" screens.log) | head -90 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')
           echo "::error title=Screens failed::$msg"
 
       - name: Publish
