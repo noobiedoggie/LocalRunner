@@ -44,4 +44,17 @@ class AgentTest {
             assertTrue(f.name, s.description.isNotEmpty() && s.triggers.isNotEmpty() && s.body.length > 800)
         }
     }
+
+    @Test
+    fun pkceMatchesRfc7636() {
+        assertEquals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", Oauth.challengeOf("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
+    }
+
+    @Test
+    fun skillTitlesReadNaturally() {
+        fun t(n: String) = Skill(n, "", emptyList(), "").title
+        assertEquals("Email writing", t("email-writing"))
+        assertEquals("SQL databases", t("sql-databases"))
+        assertEquals("UI UX design", t("ui-ux-design"))
+    }
 }

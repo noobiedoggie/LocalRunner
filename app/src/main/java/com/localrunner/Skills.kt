@@ -2,7 +2,14 @@ package com.localrunner
 
 import android.content.Context
 
-class Skill(val name: String, val description: String, val triggers: List<String>, val body: String)
+class Skill(val name: String, val description: String, val triggers: List<String>, val body: String) {
+    /** "email-writing" -> "Email writing", "sql-databases" -> "SQL databases". */
+    val title get() = name.split('-').mapIndexed { i, w ->
+        if (w in ACRONYMS) w.uppercase() else if (i == 0) w.replaceFirstChar { it.uppercase() } else w
+    }.joinToString(" ")
+}
+
+private val ACRONYMS = setOf("sql", "api", "ui", "ux", "cv", "mcp", "diy")
 
 /** Skills live in assets/skills, one .md file each. Only name + description go in the system prompt; the body is
  *  returned by the load_skill tool when the model asks for it. */

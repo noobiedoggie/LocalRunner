@@ -17,11 +17,14 @@ import java.time.LocalDate
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
+/** One tool use shown under an answer: [kind] is the tool name, [label] the plain-language line. */
+class Step(val kind: String, val label: String)
+
 class Msg(val role: String, text: String = "", val image: String? = null) {
     val id = ids.incrementAndGet()
     var text by mutableStateOf(text)
     var thought by mutableStateOf("")
-    val tools = mutableStateListOf<String>()
+    val steps = mutableStateListOf<Step>()
 }
 
 private val ids = AtomicLong()
@@ -53,6 +56,8 @@ object Agent {
     val msgs = mutableStateListOf<Msg>()
     var status by mutableStateOf("")
     var busy by mutableStateOf(false)
+    var chatId by mutableStateOf<String?>(null)
+    private var replay: List<String>? = null  // turns of a reopened chat, fed before the next message
 
     private val llm = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -93,9 +98,15 @@ object Agent {
         busy = true
         stopped = false
         msgs += Msg("user", text.trim())
+        val id = chatId ?: System.currentTimeMillis().toString().also { chatId = it }
         scope.launch {
             try {
                 if (!prepare()) return@launch
+                replay?.let { turns ->
+                    replay = null
+                    status = "Reading this chat again…"
+                    withContext(llm) { turns.forEach { feed(it) } }
+                }
                 val hint = Skills.match(text).joinToString { it.name }
                 var chunk = userTurn(text.trim() + if (hint.isEmpty()) "" else "\n\n(Matching skills: $hint)", App.think)
                 for (step in 0 until 12) {
@@ -106,8 +117,8 @@ object Agent {
                     val calls = parseToolCalls(raw)
                     if (calls.isEmpty()) break
                     val results = calls.map { c ->
-                        m.tools += Tools.label(c)
-                        status = Tools.label(c).substringBefore(" ·")
+                        m.steps += Tools.step(c)
+                        status = Tools.doing(c)
                         Tools.run(c) { path -> scope.launch { msgs += Msg("image", image = path) } }
                     }
                     if (stopped) break
@@ -115,10 +126,11 @@ object Agent {
                 }
                 status = ""
             } catch (e: Exception) {
-                status = e.message ?: "Error"
+                status = e.message ?: "Something went wrong"
             } finally {
-                msgs.removeAll { it.role == "assistant" && it.text.isEmpty() && it.thought.isEmpty() && it.tools.isEmpty() }
+                msgs.removeAll { it.role == "assistant" && it.text.isEmpty() && it.thought.isEmpty() && it.steps.isEmpty() }
                 busy = false
+                if (chatId == id) History.save(id, msgs)
             }
         }
     }
@@ -131,6 +143,45 @@ object Agent {
     fun newChat() {
         if (busy) return
         msgs.clear()
+        chatId = null
+        replay = null
+        reset()
+    }
+
+    /** Shows a saved chat; its newest turns are fed to the model only when the user writes again. */
+    fun open(id: String) {
+        if (busy || id == chatId) return
+        msgs.clear()
+        msgs.addAll(History.read(id))
+        chatId = id
+        replay = turns(msgs)
+        reset()
+    }
+
+    fun delete(id: String) {
+        if (id == chatId) newChat()
+        History.delete(id)
+    }
+
+    /** User + final answer text per turn, newest that fit in about a third of the context (~3 chars/token). */
+    private fun turns(list: List<Msg>): List<String> {
+        val out = mutableListOf<String>()
+        var user: String? = null
+        val answer = StringBuilder()
+        fun flush() {
+            user?.let { out += "<|im_start|>user\n$it$END<|im_start|>assistant\n$NO_THINK${answer.toString().trim()}$END" }
+            answer.clear()
+        }
+        for (m in list) when (m.role) {
+            "user" -> { flush(); user = m.text }
+            "assistant" -> if (m.text.isNotEmpty()) answer.append(m.text).append("\n\n")
+        }
+        flush()
+        var sum = 0
+        return out.reversed().takeWhile { sum += it.length; sum < App.nCtx }.reversed()
+    }
+
+    private fun reset() {
         scope.launch {
             withContext(llm) {
                 history.clear()
@@ -146,16 +197,16 @@ object Agent {
     private fun load(): Boolean {
         val path = App.modelPath()
         if (path == null) {
-            status = "No model"
+            status = "Download the AI in Settings to start"
             return false
         }
         val key = "$path|${App.nCtx}"
         if (key != loadedKey) {
-            status = "Loading"
+            status = "Starting the AI…"
             Llm.free()
             loadedKey = null
             if (!Llm.load(path, App.nCtx, App.threads)) {
-                status = "Model failed to load"
+                status = "Couldn't start the AI. Try a lower memory setting."
                 return false
             }
             loadedKey = key
@@ -164,12 +215,12 @@ object Agent {
         val sys = systemPrompt(Tools.schemas().map { it.toString() }, instructions())
         val bKey = Integer.toHexString((key + sys).hashCode()) + sys.length
         if (bKey != baseKey) {
-            status = "Preparing"
+            status = "Getting ready…"
             val f = File(App.ctx.cacheDir, "base-$bKey.bin")
             if (!(f.exists() && Llm.loadState(f.path))) {
                 Llm.reset()
                 if (!Llm.append(sys.toByteArray())) {
-                    status = if (stopped) "" else "Context too small"
+                    status = if (stopped) "" else "Memory setting too small. Raise it in Settings."
                     return false
                 }
                 Llm.saveState(f.path)
@@ -191,7 +242,7 @@ object Agent {
         val text = (if (open && history.isNotEmpty()) END else "") + chunk
         open = false
         val before = Llm.nPast()
-        if (!Llm.append(text.toByteArray())) throw IllegalStateException("Message too long for the context size")
+        if (!Llm.append(text.toByteArray())) throw IllegalStateException("That message is too long for the memory setting")
         history += text to (Llm.nPast() - before)
     }
 
@@ -222,7 +273,7 @@ object Agent {
         val think = App.think
         val raw = StringBuilder()
         val before = Llm.nPast()
-        status = if (think) "Thinking" else ""
+        status = if (think) "Thinking…" else ""
         // Qwen3.5 recommended sampling: thinking 1.0/0.95, instruct 0.7/0.8, top_k 20, presence 1.5
         Llm.generate(
             (Llm.nCtx() - Llm.nPast() - 8).coerceAtLeast(1),
@@ -243,7 +294,7 @@ object Agent {
         m.thought = if (think) raw.substringBefore("</think>").trim() else ""
         val answer = if (!think) raw else if (done) raw.substringAfter("</think>") else ""
         m.text = answer.replace(Regex("<tool_call>[\\s\\S]*?(</tool_call>|$)"), "").trim()
-        if (think && !done) status = "Thinking"
-        else if (status == "Thinking") status = ""
+        if (think && !done) status = "Thinking…"
+        else if (status == "Thinking…") status = ""
     }
 }

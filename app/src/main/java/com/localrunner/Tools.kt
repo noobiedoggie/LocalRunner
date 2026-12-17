@@ -58,15 +58,29 @@ object Tools {
         }
     }
 
-    fun label(c: Call): String = when (c.name) {
-        "load_skill" -> "skill · ${c.args["name"].orEmpty()}"
-        "web_search" -> "search · ${c.args["query"].orEmpty()}"
-        "web_fetch" -> "read · ${runCatching { URL(c.args["url"]).host }.getOrDefault("")}"
-        "run_js" -> "js"
-        "generate_image" -> "image"
-        "mcp_tools" -> "mcp · ${c.args["server"].orEmpty()}"
-        "mcp_call" -> "mcp · ${c.args["server"].orEmpty()} · ${c.args["tool"].orEmpty()}"
-        else -> c.name
+    /** What happened, in words anyone understands. */
+    fun step(c: Call): Step {
+        val a = c.args
+        return Step(c.name, when (c.name) {
+            "load_skill" -> "Used the ${Skills.get(a["name"].orEmpty())?.title ?: a["name"].orEmpty()} skill"
+            "web_search" -> "Searched the web for “${a["query"].orEmpty().trim()}”"
+            "web_fetch" -> "Read ${runCatching { URL(a["url"]).host.removePrefix("www.") }.getOrDefault("a web page")}"
+            "run_js" -> "Ran a calculation"
+            "generate_image" -> "Drew an image"
+            "mcp_tools" -> "Checked what ${a["server"].orEmpty()} can do"
+            "mcp_call" -> "Used ${a["server"].orEmpty()} · ${a["tool"].orEmpty().replace('_', ' ')}"
+            else -> c.name
+        })
+    }
+
+    /** What is happening right now. */
+    fun doing(c: Call): String = when (c.name) {
+        "load_skill" -> "Opening a skill…"
+        "web_search" -> "Searching the web…"
+        "web_fetch" -> "Reading a page…"
+        "run_js" -> "Calculating…"
+        "generate_image" -> "Drawing your image…"
+        else -> "Using ${c.args["server"].orEmpty()}…"
     }
 
     private val mcp = mutableMapOf<String, Mcp>()

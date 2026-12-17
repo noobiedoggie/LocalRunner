@@ -4,6 +4,8 @@ import android.app.DownloadManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -87,9 +89,10 @@ object App {
         imported = prefs.getString("imported", null)
         val arr = JSONArray(prefs.getString("servers", "[]"))
         for (i in 0 until arr.length()) arr.getJSONObject(i).let {
-            servers += Server(it.getString("name"), it.getString("url"), it.optString("token"))
+            servers += Server(it.getString("name"), it.getString("url"), it.optString("token"), it.optString("auth"))
         }
         Skills.load(ctx)
+        History.load()
         Llm.init(ctx.applicationInfo.nativeLibraryDir)
     }
 
@@ -99,8 +102,15 @@ object App {
         putBoolean("think", think)
         putString("imported", imported)
         putString("servers", JSONArray(servers.map {
-            JSONObject().put("name", it.name).put("url", it.url).put("token", it.token)
+            JSONObject().put("name", it.name).put("url", it.url).put("token", it.token).put("auth", it.auth)
         }).toString())
+    }
+
+    /** Stores a refreshed sign-in from a background thread. */
+    fun replace(s: Server) = Handler(Looper.getMainLooper()).post {
+        val i = servers.indexOfFirst { it.name == s.name }
+        if (i >= 0) servers[i] = s
+        save()
     }
 
     /** An imported .gguf is opened through its content URI and read via /proc/self/fd. */

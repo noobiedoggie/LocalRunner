@@ -6,33 +6,43 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-data class Server(val name: String, val url: String, val token: String)
+/** [auth] holds the OAuth refresh data (JSON) for servers connected with one-tap sign-in. */
+data class Server(val name: String, val url: String, val token: String, val auth: String = "")
 
-/** Preset remote MCP servers. Tapping one pre-fills the add dialog; `hint` is the credential to paste. */
-data class Connector(val name: String, val url: String, val hint: String)
+enum class Auth { NONE, SIGN_IN, TOKEN, LINK }
+
+/** Preset remote MCP servers. [help] is where the user gets a token (TOKEN) or their personal link (LINK). */
+data class Connector(val name: String, val about: String, val url: String, val auth: Auth, val help: String = "")
 
 val CONNECTORS = listOf(
-    Connector("GitHub", "https://api.githubcopilot.com/mcp/", "GitHub token"),
-    Connector("Hugging Face", "https://huggingface.co/mcp", "HF token (optional)"),
-    Connector("DeepWiki", "https://mcp.deepwiki.com/mcp", ""),
-    Connector("Context7", "https://mcp.context7.com/mcp", ""),
-    Connector("Exa Search", "https://mcp.exa.ai/mcp", ""),
-    Connector("Cloudflare Docs", "https://docs.mcp.cloudflare.com/mcp", ""),
-    Connector("Linear", "https://mcp.linear.app/mcp", "Linear API key"),
-    Connector("Stripe", "https://mcp.stripe.com", "Stripe restricted key"),
-    Connector("Supabase", "https://mcp.supabase.com/mcp", "Supabase access token"),
-    Connector("Zapier", "", "Paste your Zapier MCP URL"),
-    Connector("Composio", "", "Paste your Composio MCP URL"),
+    Connector("Notion", "Search, read and update your pages", "https://mcp.notion.com/mcp", Auth.SIGN_IN),
+    Connector("Linear", "Issues, projects and roadmaps", "https://mcp.linear.app/mcp", Auth.SIGN_IN),
+    Connector("GitHub", "Repositories, issues and pull requests", "https://api.githubcopilot.com/mcp/", Auth.TOKEN,
+        "https://github.com/settings/personal-access-tokens/new"),
+    Connector("Hugging Face", "Models, datasets, Spaces and papers", "https://huggingface.co/mcp", Auth.SIGN_IN),
+    Connector("Atlassian", "Jira issues and Confluence pages", "https://mcp.atlassian.com/v1/mcp", Auth.SIGN_IN),
+    Connector("Sentry", "App errors and performance problems", "https://mcp.sentry.dev/mcp", Auth.SIGN_IN),
+    Connector("Stripe", "Payments, customers and invoices", "https://mcp.stripe.com", Auth.SIGN_IN,
+        "https://dashboard.stripe.com/apikeys"),
+    Connector("Supabase", "Databases, tables and projects", "https://mcp.supabase.com/mcp", Auth.SIGN_IN),
+    Connector("Neon", "Serverless Postgres databases", "https://mcp.neon.tech/mcp", Auth.SIGN_IN),
+    Connector("Cloudflare Docs", "Cloudflare developer documentation", "https://docs.mcp.cloudflare.com/mcp", Auth.NONE),
+    Connector("DeepWiki", "Ask questions about any public GitHub repo", "https://mcp.deepwiki.com/mcp", Auth.NONE),
+    Connector("Context7", "Up-to-date docs for any code library", "https://mcp.context7.com/mcp", Auth.NONE),
+    Connector("Exa", "Fast web search made for AI", "https://mcp.exa.ai/mcp", Auth.NONE),
+    Connector("Zapier", "Thousands of apps through your Zapier account", "", Auth.LINK, "https://mcp.zapier.com"),
+    Connector("Composio", "Hundreds of apps through your Composio account", "", Auth.LINK, "https://platform.composio.dev"),
 )
 
 /** Minimal MCP client over Streamable HTTP (spec 2025-06-18): initialize, tools/list, tools/call. */
-class Mcp(val server: Server) {
+class Mcp(var server: Server) {
     private var session: String? = null
     private var ready = false
     private var nextId = 0
     private var tools: JSONArray? = null
 
-    private fun post(msg: JSONObject): JSONObject? {
+    private fun post(msg: JSONObject, retry: Boolean = true): JSONObject? {
+        if (Oauth.expired(server)) Oauth.refresh(server)?.let(::update)
         val c = URL(server.url).openConnection() as HttpURLConnection
         try {
             c.requestMethod = "POST"
@@ -43,9 +53,11 @@ class Mcp(val server: Server) {
             c.setRequestProperty("Accept", "application/json, text/event-stream")
             c.setRequestProperty("MCP-Protocol-Version", "2025-06-18")
             session?.let { c.setRequestProperty("Mcp-Session-Id", it) }
-            authHeader(server.token)?.let { c.setRequestProperty(it.first, it.second) }
+            (if (server.auth.isNotEmpty()) "Authorization" to "Bearer ${server.token}" else authHeader(server.token))
+                ?.let { c.setRequestProperty(it.first, it.second) }
             c.outputStream.use { it.write(msg.toString().toByteArray()) }
             val code = c.responseCode
+            if (code == 401 && retry && server.auth.isNotEmpty()) Oauth.refresh(server)?.let { update(it); return post(msg, false) }
             c.getHeaderField("Mcp-Session-Id")?.let { session = it }
             if (!msg.has("id")) return null
             if (code !in 200..299) {
@@ -71,6 +83,11 @@ class Mcp(val server: Server) {
         } finally {
             c.disconnect()
         }
+    }
+
+    private fun update(s: Server) {
+        server = s
+        App.replace(s)
     }
 
     private fun rpc(method: String, params: JSONObject): JSONObject {
