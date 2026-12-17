@@ -37,6 +37,7 @@ class ScreensTest {
         Agent.msgs.clear()
         Agent.chatId = null
         App.brainId = App.BRAINS[0].id
+        App.painterId = App.PAINTERS[0].id
         models(true)
     }
 
@@ -140,11 +141,14 @@ class ScreensTest {
     @Test
     fun settingsBothAis() {
         (1..2).forEach { File(App.LLM4.file.parentFile, "Qwen4-35B-A3B-UD-IQ2_XXS-0000$it-of-00002.gguf").createNewFile() }
+        (0..2).forEach { File(App.KLEIN4.path(it)).createNewFile() }
         App.brainId = App.BRAINS[1].id
+        App.painterId = "klein4b"
         try {
             shot("settings_both_ais") { SettingsScreen({}, {}, {}) }
         } finally {
             App.LLM4.remove()
+            App.KLEIN4.remove()
         }
     }
 

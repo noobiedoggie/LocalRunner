@@ -113,7 +113,7 @@ object Agent {
         append("- Skills are expert playbooks. When a request matches a skill below, call load_skill with its name FIRST, then follow it. Usually one skill is enough. Never load skills for small talk or simple facts.\n")
         append("- Use tools only when they add something: web_search for current or unknown facts, web_fetch to read a page, run_js for exact math, dates and data.")
         append("\n- When the user wants something to run, open or keep (a game, web page, app, document, data, code), deliver it with create_file instead of pasting long code: one self-contained .html with inline CSS and JS for anything visual or interactive. For several files, create each, then make_zip. Then reply in one or two lines.\n")
-        append(if (App.IMG.ready) "- Call generate_image only when the user asks for a picture or photo.\n" else "- For a picture, draw it as an .svg file with create_file.\n")
+        append(if (App.painter != null) "- Call generate_image only when the user asks for a picture or photo.\n" else "- For a picture, draw it as an .svg file with create_file.\n")
         append("- Never invent tool results, links, quotes or numbers. If unsure, say so.\n")
         append("- Reply in the user's language.\n\n")
         // names only: half the prompt to read on a phone, and each message already gets matching skills as a hint

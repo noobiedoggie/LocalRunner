@@ -200,7 +200,7 @@ private fun Welcome(pick: (String) -> Unit, openSettings: () -> Unit) {
             ModelCard(App.brain.file, "Get the AI first", "LocalRunner needs its AI to chat. One-time download,", R.drawable.ic_cpu)
             TextButton(openSettings) { Text("More options in Settings", color = Muted) }
         } else {
-            val shown = SUGGESTIONS.filter { it.icon != R.drawable.ic_image || App.IMG.ready }.take(4)
+            val shown = SUGGESTIONS.filter { it.icon != R.drawable.ic_image || App.painter != null }.take(4)
             shown.chunked(2).forEach { row ->
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { s ->

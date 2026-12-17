@@ -4,9 +4,9 @@ package com.localrunner.sd
 object Sd {
     init { System.loadLibrary("sd") }
 
-    /** RGB bytes (width*height*3) or null; see [lastError]. */
+    /** RGB bytes (width*height*3) or null; see [lastError]. Empty [llm]: [model] is one checkpoint file. */
     external fun generate(
-        model: String, prompt: String, negative: String,
+        model: String, llm: String, vae: String, prompt: String, negative: String,
         width: Int, height: Int, steps: Int, cfg: Float, seed: Long, threads: Int,
     ): ByteArray?
 

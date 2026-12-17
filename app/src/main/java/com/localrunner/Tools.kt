@@ -57,7 +57,7 @@ object Tools {
             "name" to "file name with extension, e.g. snake.html", "content" to "the complete file content"))
         add(fn("make_zip", "Pack files made with create_file in this chat into one .zip the user can download.",
             "name" to "zip name, e.g. project.zip", "files" to "comma-separated file names, or empty for all"))
-        if (App.IMG.ready) add(fn("generate_image", "Draw a 512x512 image on the phone. Use only when the user wants a picture.", "prompt" to "English, comma-separated visual keywords: subject, details, style, lighting"))
+        App.painter?.let { add(fn("generate_image", "Draw a 512x512 image on the phone. Use only when the user wants a picture.", "prompt" to it.hint)) }
         if (App.servers.isNotEmpty()) {
             add(fn("mcp_tools", "List the tools of a connected MCP server.", "server" to "server name"))
             add(fn("mcp_call", "Call a tool on a connected MCP server.", "server" to "server name", "tool" to "tool name", "arguments" to "JSON object of arguments"))
@@ -87,7 +87,7 @@ object Tools {
         "web_search" -> "Searching the web…"
         "web_fetch" -> "Reading a page…"
         "run_js" -> "Calculating…"
-        "generate_image" -> "Drawing your image…"
+        "generate_image" -> if ((App.painter?.steps ?: 1) > 1) "Drawing your image… this takes a few minutes" else "Drawing your image…"
         "create_file" -> "Saving ${c.args["name"].orEmpty().trim()}…"
         "make_zip" -> "Zipping…"
         else -> "Using ${c.args["server"].orEmpty()}…"
@@ -195,7 +195,10 @@ object Tools {
 
     private fun image(prompt: String, show: (Msg) -> Unit): String {
         val w = 512
-        val rgb = Sd.generate(App.IMG.file.path, prompt, "", w, w, 1, 1.0f, Random.nextLong(1, Int.MAX_VALUE.toLong()), App.threads)
+        val p = App.painter ?: error("No picture maker is downloaded")
+        val m = p.file
+        val rgb = Sd.generate(m.file.path, if (p.split) m.path(1) else "", if (p.split) m.path(2) else "", prompt, "", w, w, p.steps, 1.0f,
+            Random.nextLong(1, Int.MAX_VALUE.toLong()), App.threads)
             ?: error(Sd.lastError())
         val px = IntArray(w * w) { i ->
             (0xFF shl 24) or ((rgb[3 * i].toInt() and 0xFF) shl 16) or ((rgb[3 * i + 1].toInt() and 0xFF) shl 8) or (rgb[3 * i + 2].toInt() and 0xFF)

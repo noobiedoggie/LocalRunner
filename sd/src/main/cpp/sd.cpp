@@ -34,9 +34,10 @@ JNIEXPORT jstring JNICALL Java_com_localrunner_sd_Sd_lastError(JNIEnv *env, jobj
     return env->NewStringUTF(g_error.c_str());
 }
 
-// Returns width*height*3 RGB bytes, or null (see lastError).
+// Returns width*height*3 RGB bytes, or null (see lastError). An empty llm means model is one checkpoint
+// file (SD1.5 family); otherwise model is a diffusion transformer with its own text encoder and VAE.
 JNIEXPORT jbyteArray JNICALL Java_com_localrunner_sd_Sd_generate(
-        JNIEnv *env, jobject, jstring model, jstring prompt, jstring negative,
+        JNIEnv *env, jobject, jstring model, jstring llm, jstring vae, jstring prompt, jstring negative,
         jint width, jint height, jint steps, jfloat cfg, jlong seed, jint threads) {
     g_error.clear();
     sd_set_log_callback(log_cb, nullptr, false);
@@ -47,8 +48,14 @@ JNIEXPORT jbyteArray JNICALL Java_com_localrunner_sd_Sd_generate(
     sd_ctx_opt_t *co = sd_ctx_opt_create();
     sd_img_gen_opt_t *io = sd_img_gen_opt_create();
 
+    const std::string llm_path = jstr(env, llm);
+    const bool split = !llm_path.empty();
     if (co && io &&
-        ok(sd_opt_set_string(co, "model_path", jstr(env, model).c_str())) &&
+        (split ? ok(sd_opt_set_string(co, "diffusion_model_path", jstr(env, model).c_str())) &&
+                 ok(sd_opt_set_string(co, "llm_path", llm_path.c_str())) &&
+                 ok(sd_opt_set_string(co, "vae_path", jstr(env, vae).c_str())) &&
+                 ok(sd_opt_set_bool(co, "diffusion_flash_attn", true))  // attention memory grows with the square of image size
+               : ok(sd_opt_set_string(co, "model_path", jstr(env, model).c_str()))) &&
         ok(sd_opt_set_int(co, "n_threads", threads)) &&
         ok(sd_opt_set_bool(co, "run_once", true)) &&
         ok(sd_ctx_create(co, &ctx)) &&

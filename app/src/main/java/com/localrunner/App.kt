@@ -26,6 +26,7 @@ class ModelFile(val label: String, val gb: String, private val parts: List<Pair<
     private fun done(name: String) = f(name).exists() && !App.prefs.contains(key(name))
 
     val file get() = f(parts[0].second)
+    fun path(i: Int) = f(parts[i].second).path
     val ready get() = parts.all { done(it.second) }
     val error get() = parts.firstNotNullOfOrNull { Downloads.failed[it.second] }
 
@@ -72,6 +73,9 @@ class ModelFile(val label: String, val gb: String, private val parts: List<Pair<
 /** A chat model the app can run: its download and how it writes a conversation. */
 class Brain(val id: String, val name: String, val about: String, val file: ModelFile, val format: Format)
 
+/** An image model. A split one has three parts: diffusion model, text encoder, VAE. [hint] tells the AI how to write prompts. */
+class Painter(val id: String, val name: String, val about: String, val file: ModelFile, val steps: Int, val split: Boolean, val hint: String)
+
 object App {
     lateinit var ctx: Context
     lateinit var prefs: SharedPreferences
@@ -102,6 +106,24 @@ object App {
         "https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF/resolve/main/sdxs-512-tinySDdistilled_Q8_0.gguf",
         "sdxs-512.gguf", "0.7 GB",
     )
+    // FLUX.2 klein 4B, 4 steps. Measured on 4 CPU cores: 263 s and 4.4 GB for 512x512. Its text encoder is plain Qwen3-4B.
+    val KLEIN4 = ModelFile(
+        "FLUX.2 klein 4B · Image", "5.3 GB",
+        listOf(
+            "https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF/resolve/main/flux-2-klein-4b-Q4_0.gguf" to "flux-2-klein-4b-Q4_0.gguf",
+            "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf" to "Qwen3-4B-Q4_K_M.gguf",
+            "https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/resolve/main/split_files/vae/flux2-vae.safetensors" to "flux2-vae.safetensors",
+        ),
+    )
+    val PAINTERS = listOf(
+        Painter("sdxs", "Quick sketch", "A picture in seconds. Simple images.", IMG, 1, false,
+            "English, comma-separated visual keywords: subject, details, style, lighting"),
+        Painter("klein4b", "FLUX.2 klein", "Photo quality, can write words in the picture. About 4 minutes each. For 12 GB of RAM.", KLEIN4, 4, true,
+            "English description in one or two full sentences: subject, setting, style, lighting, and any words to show, in quotes"),
+    )
+    var painterId by mutableStateOf(PAINTERS[0].id)
+    /** The chosen image model if downloaded, else any downloaded one, else null. */
+    val painter get() = PAINTERS.find { it.id == painterId && it.file.ready } ?: PAINTERS.find { it.file.ready }
 
     var introDone by mutableStateOf(false)
     var nCtx by mutableIntStateOf(8192)
@@ -128,6 +150,7 @@ object App {
         nCtx = prefs.getInt("ctx", 8192)
         think = prefs.getBoolean("think", false)
         brainId = prefs.getString("brain", null) ?: BRAINS[0].id
+        painterId = prefs.getString("painter", null) ?: PAINTERS[0].id
         expand = prefs.getBoolean("expand", true)
         imported = prefs.getString("imported", null)
         val arr = JSONArray(prefs.getString("servers", "[]"))
@@ -144,6 +167,7 @@ object App {
         putInt("ctx", nCtx)
         putBoolean("think", think)
         putString("brain", brainId)
+        putString("painter", painterId)
         putBoolean("expand", expand)
         putString("imported", imported)
         putString("servers", JSONArray(servers.map {

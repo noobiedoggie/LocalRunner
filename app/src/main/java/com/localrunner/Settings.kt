@@ -66,8 +66,18 @@ fun SettingsScreen(back: () -> Unit, open: (String) -> Unit, importModel: () -> 
                 }
                 if (App.imported != null) TextButton({ App.clearImport() }) { Text("Stop using it", color = Dim) }
             }
-            ModelCard(App.IMG, "Picture maker", "Lets the AI draw images when you ask.", R.drawable.ic_palette)
-            Spacer(Modifier.height(10.dp))
+            SectionTitle("Pictures")
+            App.PAINTERS.forEach { p ->
+                ModelCard(p.file, p.name, p.about, R.drawable.ic_palette) {
+                    if (p == App.painter) Text("In use", color = Muted, fontSize = 13.sp)
+                    else Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton({ p.file.remove() }) { Text("Remove", color = Dim) }
+                        SecondaryButton("Use") { App.painterId = p.id; App.save() }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            SectionTitle("Answers")
             Panel {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
