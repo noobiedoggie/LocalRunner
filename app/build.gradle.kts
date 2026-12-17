@@ -1,0 +1,64 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+android {
+    namespace = "com.localrunner"
+    compileSdk = 36
+    ndkVersion = "29.0.13113456"
+
+    defaultConfig {
+        applicationId = "com.localrunner"
+        minSdk = 29
+        targetSdk = 36
+        versionCode = 1
+        versionName = "1.0"
+        ndk { abiFilters += "arm64-v8a" }
+        externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release" } }
+    }
+
+    // CI passes a keystore through env vars so every build can update the installed app;
+    // without one the release APK is signed with the debug key.
+    val ks = System.getenv("LR_KEYSTORE")
+    signingConfigs {
+        if (ks != null) create("release") {
+            storeFile = file(ks)
+            storePassword = System.getenv("LR_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("LR_KEY_ALIAS")
+            keyPassword = System.getenv("LR_KEY_PASSWORD")
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path("src/main/cpp/CMakeLists.txt")
+            version = "3.31.6"
+        }
+    }
+    // ggml picks its CPU variant at runtime from nativeLibraryDir, so the .so files must be extracted.
+    packaging { jniLibs { useLegacyPackaging = true } }
+    buildFeatures { compose = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+kotlin { jvmToolchain(17) }
+
+dependencies {
+    implementation(project(":sd"))
+    implementation(platform("androidx.compose:compose-bom:2025.09.00"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.activity:activity-compose:1.12.2")
+    testImplementation("junit:junit:4.13.2")
+}

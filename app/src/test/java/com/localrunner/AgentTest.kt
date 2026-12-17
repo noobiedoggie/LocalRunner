@@ -1,0 +1,35 @@
+package com.localrunner
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class AgentTest {
+    /** Expected text rendered from Qwen3.5-9B's official chat_template.jinja (enable_thinking=false). */
+    @Test
+    fun promptMatchesOfficialTemplate() {
+        val tool = "{\"type\": \"function\", \"function\": {\"name\": \"web_search\", \"description\": \"Search the web.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\", \"description\": \"q\"}}, \"required\": [\"query\"]}}}"
+        val generated = "<tool_call>\n<function=web_search>\n<parameter=query>\nx\n</parameter>\n</function>\n</tool_call>"
+        val ours = systemPrompt(listOf(tool), "Be brief.") + userTurn("Hi", false) + generated + END + toolTurn(listOf("R1", "R2"), false)
+        assertEquals("<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"web_search\", \"description\": \"Search the web.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\", \"description\": \"q\"}}, \"required\": [\"query\"]}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>\n\nBe brief.<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n<tool_call>\n<function=web_search>\n<parameter=query>\nx\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nR1\n</tool_response>\n<tool_response>\nR2\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n", ours)
+    }
+
+    @Test
+    fun parsesToolCalls() {
+        val raw = "Let me check.\n\n<tool_call>\n<function=mcp_call>\n<parameter=server>\nGitHub\n</parameter>\n" +
+            "<parameter=arguments>\n{\"q\": \"a\nb\"}\n</parameter>\n</function>\n</tool_call>\n<tool_call>\n<function=run_js>\n<parameter=code>\n1+1\n</parameter>\n</function>"
+        val calls = parseToolCalls(raw)
+        assertEquals(2, calls.size)
+        assertEquals(Call("mcp_call", mapOf("server" to "GitHub", "arguments" to "{\"q\": \"a\nb\"}")), calls[0])
+        assertEquals(Call("run_js", mapOf("code" to "1+1")), calls[1])
+        assertEquals(emptyList<Call>(), parseToolCalls("<think>\n<tool_call>ignored</think>\n\nPlain answer."))
+    }
+
+    @Test
+    fun parsesSkillFrontmatter() {
+        val s = parse("---\nname: email\ndescription: Write emails.\ntriggers: email, Reply \n---\n\n# Email\nBody")
+        assertEquals("email", s.name)
+        assertEquals("Write emails.", s.description)
+        assertEquals(listOf("email", "reply"), s.triggers)
+        assertEquals("# Email\nBody", s.body)
+    }
+}

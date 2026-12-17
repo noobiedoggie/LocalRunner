@@ -1,0 +1,14 @@
+package com.localrunner.sd
+
+/** stable-diffusion.cpp, loaded only when an image is requested. */
+object Sd {
+    init { System.loadLibrary("sd") }
+
+    /** RGB bytes (width*height*3) or null; see [lastError]. */
+    external fun generate(
+        model: String, prompt: String, negative: String,
+        width: Int, height: Int, steps: Int, cfg: Float, seed: Long, threads: Int,
+    ): ByteArray?
+
+    external fun lastError(): String
+}
