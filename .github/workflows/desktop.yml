@@ -14,6 +14,7 @@ concurrency:
 
 env:
   LLAMA_TAG: b13413
+  SD_TAG: master-1254-25168e5  # same stable-diffusion.cpp as the phone (sd/src/main/cpp/CMakeLists.txt)
 
 jobs:
   windows:
@@ -44,6 +45,21 @@ jobs:
           done
           test -f desktop/llama/llama-server.exe
           ls desktop/llama
+
+      # The picture engine: stable-diffusion.cpp's Vulkan build. Its own folder, because its ggml DLLs share
+      # names with llama.cpp's but not versions.
+      - name: stable-diffusion.cpp engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url=$(gh api "repos/leejet/stable-diffusion.cpp/releases/tags/$SD_TAG" \
+            --jq '.assets[] | select(.name | endswith("bin-win-vulkan-x64.zip")) | .browser_download_url' | head -1)
+          test -n "$url" || { echo "::error::no win-vulkan-x64 zip in stable-diffusion.cpp $SD_TAG"; exit 1; }
+          curl -fsSL --retry 4 -o "$RUNNER_TEMP/sd.zip" "$url"
+          7z x -y -o"desktop/sd" "$RUNNER_TEMP/sd.zip" > /dev/null
+          rm -f desktop/sd/sd-server.exe desktop/sd/start-server.*
+          test -f desktop/sd/sd-cli.exe
+          ls desktop/sd
 
       - name: Build installer
         working-directory: desktop

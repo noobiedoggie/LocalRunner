@@ -8,13 +8,15 @@ Download `LocalRunner.apk` from the [latest release](../../releases/tag/latest) 
 On first start open Settings and download:
 - **Qwen3.5-9B · Q4_0** (5.4 GB), or import any `.gguf` you already have.
 - **Qwen4-35B-A3B · 2-bit** (23 GB, two parts), optional, for 12 GB RAM phones. Only 3B of its 35B weights work per word, so it writes about as fast as the 9B. Part 2 is the n-gram lookup table, read row by row from storage, so it needs storage but little RAM. Pick it with "Use".
-- **SDXS 512 · Image** (0.7 GB), optional; only loaded when the model calls `generate_image`.
+- Picture makers, optional, only loaded when the model calls `generate_image` (pick one under Settings → Pictures):
+  - **Quick sketch** (SDXS, 0.7 GB): a 512×512 picture in seconds.
+  - **FLUX.2 klein** (4B, 5.3 GB with its Qwen3-4B text encoder): photo quality and readable text in pictures. Measured on 4 CPU cores: 263 s and 4.4 GB of RAM per 512×512 picture.
 
 ## How it works
 - Models download over 6 connections at once in 16 MB pieces (a foreground service, so it keeps going with the screen off), resume after a lost connection or a restart, and show speed and time left. Measured: 6.3× faster than one connection.
 - `llama.cpp` (JNI, CPU variant picked at runtime, KleidiAI) runs the model. The system prompt (~1.1k tokens) is read once, with a progress %, and cached to disk; the date is appended after the cache so it stays valid, and new chats start instantly.
 - Skills live in `app/src/main/assets/skills/*.md`. Only their names are in the prompt, and each message gets the skills its words match as a hint; the model calls `load_skill` to read a full playbook.
-- Tools: `load_skill`, `web_search`, `web_fetch`, `run_js` (sandboxed WebView), `generate_image` (stable-diffusion.cpp, 1 step), `create_file` / `make_zip` (files the AI makes show as cards with Open, Save to Downloads and Share; web pages, games and SVG drawings run inside the app), `mcp_tools` / `mcp_call` (Streamable HTTP MCP servers, with optional token).
+- Tools: `load_skill`, `web_search`, `web_fetch`, `run_js` (sandboxed WebView), `generate_image` (stable-diffusion.cpp), `create_file` / `make_zip` (files the AI makes show as cards with Open, Save to Downloads and Share; web pages, games and SVG drawings run inside the app), `mcp_tools` / `mcp_call` (Streamable HTTP MCP servers, with optional token).
 - Connectors: tap one and sign in on the service's own page (MCP OAuth: discovery, dynamic client registration, PKCE, `localhost` redirect). Services without self-registration (GitHub) take a token; Zapier and Composio take your personal MCP link. Any other MCP server can be added by URL.
 - Short task messages ("code me a snake game") get an extra line asking the model to first write itself a detailed prompt (goal, requirements, steps, output format, checks) in `<prompt>` tags; the app shows it as a foldable "Detailed prompt". Switch off in Settings.
 - Chats are saved on the phone (drawer on the left). Reopening one replays its latest turns into the model when you write again.
@@ -26,6 +28,11 @@ On first start pick an AI; it downloads over 6 connections and resumes if interr
 - **Qwen4 35B** (36 GB, 4-bit) for PCs with 32 GB RAM or more.
 - **Qwen4 35B compact** (23 GB, 2-bit) for 16 GB RAM.
 - **Qwen3.5 9B** (5.7 GB) for anything else.
+
+Optional picture makers (Settings → Pictures), run by stable-diffusion.cpp (Vulkan) at 1024×1024:
+- **Z-Image Turbo** (9.4 GB): the best pictures, photo realism and text.
+- **FLUX.2 klein 4B** (7.1 GB): the fastest; shares its text encoder with Z-Image Turbo.
+- **FLUX.2 klein 9B** (11 GB): for graphics cards with 12 GB or more. FLUX non-commercial license.
 
 The engine is llama.cpp's `llama-server` (CPU, plus Vulkan for any GPU), started by the app on `127.0.0.1` with a random key; `--fit` spreads the model between GPU and RAM. The AI can use the PC: run PowerShell commands, list, read and write files, create files (saved to `Documents\LocalRunner`), open files and links, search and read the web, and use MCP connectors. Commands, file writes and opening programs ask first (Run / Don't / Allow everything in this chat); turn that off in Settings → Safety. Skills are the same files as the phone's. Source: `desktop/` (Tauri 2), built by `.github/workflows/desktop.yml`.
 

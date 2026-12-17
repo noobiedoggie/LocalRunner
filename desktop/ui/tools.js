@@ -159,6 +159,9 @@ export function makeTools(env) {
         fn("web_search", "Search the web. Returns titles, links and snippets.", { query: "search query" }),
         fn("web_fetch", "Read a web page as plain text.", { url: "full URL" }),
       ];
+      const p = env.painter();
+      if (p) list.push(fn("generate_image", `Draw a picture with ${p.name} and show it to the user. Only when they want a picture.`,
+        { prompt: "English description in one or two full sentences: subject, setting, style, lighting, and any words to show, in quotes", shape: "square, portrait or landscape" }, ["shape"]));
       if (env.servers().length) {
         list.push(fn("mcp_tools", "List the tools of a connected MCP server.", { server: "server name" }));
         list.push(fn("mcp_call", "Call a tool of a connected MCP server.", { server: "server name", tool: "tool name", arguments: "JSON object of arguments" }));
@@ -177,6 +180,7 @@ export function makeTools(env) {
         case "read_file": return "Read " + short(a.path);
         case "write_file": return "Wrote " + short(a.path);
         case "create_file": return "Created " + short(a.name);
+        case "generate_image": return "Drew " + short(a.prompt, 60);
         case "open": return "Opened " + short(a.target);
         case "web_search": return `Searched the web for “${short(a.query)}”`;
         case "web_fetch": return "Read " + short(a.url);
@@ -255,6 +259,20 @@ export function makeTools(env) {
           await env.invoke("write_file", { path, content: a.content ?? "" });
           env.show({ role: "file", path, name: n.split("/").pop(), size: (a.content ?? "").length });
           return `Saved ${n}. The user sees it with Open and Show in folder buttons. Do not repeat its content; reply with one short line.`;
+        }
+        case "generate_image": {
+          const p = env.painter();
+          if (!p) throw new Error("No picture maker is downloaded.");
+          const [w, ht] = { portrait: [768, 1344], landscape: [1344, 768] }[String(a.shape ?? "").trim().toLowerCase()] ?? [1024, 1024];
+          const path = outDir() + sep() + `picture-${Date.now()}.png`;
+          const size = await env.invoke("paint", { out: path, args: [
+            "--diffusion-model", p.files[0], "--llm", p.files[1], "--vae", p.files[2], "-p", need("prompt"),
+            "-W", String(w), "-H", String(ht), "--steps", String(p.steps), "--cfg-scale", "1.0",
+            "-s", String(Math.floor(Math.random() * 2 ** 31)),
+            // weights stay in RAM and move to the graphics card as needed, so it fits next to the chat model
+            "--offload-to-cpu", "--diffusion-fa"] });
+          env.show({ role: "file", path, name: path.split(sep()).pop(), size });
+          return "The picture is now shown to the user. Reply with one short line; don't describe it.";
         }
         case "open": {
           const t = String(need("target")).trim();

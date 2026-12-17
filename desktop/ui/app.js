@@ -17,6 +17,19 @@ const BRAINS = [
   { id: "qwen4-q2", name: "Qwen4 35B compact", about: "The same AI, compressed to fit 16 GB of RAM.", ram: 15, size: 23.4e9, format: Qwen4, urls: qwen4("UD-IQ2_XXS") },
   { id: "qwen35-9b", name: "Qwen3.5 9B", about: "Fast and light. For PCs with 8 GB of RAM.", ram: 0, size: 5.68e9, format: Qwen35, urls: [`${HF}Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf`] },
 ];
+// Picture makers: urls are [diffusion model, text encoder, VAE]. Files with the same name are shared and download once.
+const QWEN3_4B = `${HF}Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf`;
+const FLUX2_VAE = "https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/resolve/main/split_files/vae/flux2-vae.safetensors";
+const LJ = "https://huggingface.co/leejet/";
+const PAINTERS = [
+  { id: "zimage", name: "Z-Image Turbo", about: "The best pictures: photo realism, fine detail and text.", steps: 8, size: 9.42e9,
+    urls: [`${LJ}Z-Image-Turbo-GGUF/resolve/main/z_image_turbo-Q8_0.gguf`, QWEN3_4B, "https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/main/split_files/vae/ae.safetensors"] },
+  { id: "klein4b", name: "FLUX.2 klein 4B", about: "The fastest. Sharp pictures with readable text.", steps: 4, size: 7.14e9,
+    urls: [`${LJ}FLUX.2-klein-4B-GGUF/resolve/main/flux-2-klein-4b-Q8_0.gguf`, QWEN3_4B, FLUX2_VAE] },
+  { id: "klein9b", name: "FLUX.2 klein 9B", about: "The strongest FLUX, for graphics cards with 12 GB or more. Personal use only.", steps: 4, size: 10.99e9,
+    urls: [`${LJ}FLUX.2-klein-9B-GGUF/resolve/main/flux-2-klein-9b-Q4_0.gguf`, `${HF}Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf`, FLUX2_VAE] },
+];
+const MODELS = [...BRAINS, ...PAINTERS];
 const PRESETS = [
   { name: "DeepWiki", url: "https://mcp.deepwiki.com/mcp", about: "Ask about any public GitHub repo" },
   { name: "Context7", url: "https://mcp.context7.com/mcp", about: "Up-to-date docs for code libraries" },
@@ -43,6 +56,8 @@ const S = {
 };
 const saveSet = () => localStorage.setItem("lr", JSON.stringify(S.set));
 const brain = () => BRAINS.find((b) => b.id === S.set.brain);
+/** The chosen picture maker if downloaded, else any downloaded one. */
+const painter = () => PAINTERS.find((p) => p.id === S.set.painter && ready(p)) ?? PAINTERS.find(ready);
 const sep = () => (S.sys.windows ? "\\" : "/");
 const fileName = (url) => url.split("/").pop();
 const modelPath = (url) => S.sys.models + sep() + fileName(url);
@@ -133,10 +148,10 @@ document.addEventListener("click", (e) => {
 
 // ---------- the AI engine ----------
 async function refreshFiles() {
-  const paths = BRAINS.flatMap((b) => b.urls.flatMap((u) => [modelPath(u), modelPath(u) + ".part"]));
+  const paths = MODELS.flatMap((b) => b.urls.flatMap((u) => [modelPath(u), modelPath(u) + ".part"]));
   const sizes = await invoke("file_sizes", { paths });
   let i = 0;
-  for (const b of BRAINS) {
+  for (const b of MODELS) {
     const f = b.urls.map(() => ({ done: sizes[i++] != null, part: sizes[i++] != null }));
     S.files[b.id] = { ready: f.every((x) => x.done), partial: f.some((x) => x.part) };
   }
@@ -176,7 +191,7 @@ async function getBrain(b) {
     S.dl[b.id] = { ...S.dl[b.id], error: `Not enough disk space: needs ${gb(left)}, ${gb(S.sys.free)} free.` };
     return render();
   }
-  if (!ready(brain())) S.set.brain = b.id;
+  if (BRAINS.includes(b) ? !ready(brain()) : !painter()) S.set[BRAINS.includes(b) ? "brain" : "painter"] = b.id;
   saveSet();
   S.downloading.add(b.id);
   S.dl[b.id] = { got: 0, total: b.size, speed: 0, error: null };
@@ -192,7 +207,8 @@ async function pauseBrain(b) {
 async function removeBrain(b) {
   if (!confirm(`Delete ${b.name} from this PC? You can download it again later.`)) return;
   await pauseBrain(b);
-  for (const u of b.urls) for (const x of ["", ".part", ".map"]) await invoke("delete_file", { path: modelPath(u) + x });
+  const shared = new Set(MODELS.filter((x) => x !== b && ready(x)).flatMap((x) => x.urls.map(fileName)));
+  for (const u of b.urls) if (!shared.has(fileName(u))) for (const x of ["", ".part", ".map"]) await invoke("delete_file", { path: modelPath(u) + x });
   await refreshFiles();
   render();
 }
@@ -200,7 +216,7 @@ async function pollDownloads() {
   if (!S.downloading.size) return;
   const st = await invoke("downloads");
   for (const id of [...S.downloading]) {
-    const b = BRAINS.find((x) => x.id === id);
+    const b = MODELS.find((x) => x.id === id);
     const parts = b.urls.map((u) => st[modelPath(u)]);
     const got = parts.reduce((s, p) => s + (p?.got ?? 0), 0);
     const total = parts.reduce((s, p, i) => s + (p?.total || (i === 0 ? b.size : 0)), 0) || b.size;
@@ -212,6 +228,7 @@ async function pollDownloads() {
       S.downloading.delete(id);
       await refreshFiles();
       if (id === S.set.brain && ready(b)) startEngine();
+      else if (PAINTERS.includes(b) && ready(b) && !S.agent.busy) S.agent = newAgent(S.agent.msgs);  // adds generate_image
     }
   }
   render();
@@ -238,7 +255,7 @@ Rules:
 - Skills are expert playbooks. When a request matches a skill below, call load_skill with its name FIRST, then follow it. Usually one skill is enough. Never load skills for small talk or simple facts.
 - To do things on this computer (files, folders, programs, settings, system info, git, Python, installs), use run_command with ${shell} commands. Look before you change things: list_dir and read_file. Edit files with write_file. The user approves each command and file change, so just call the tool; don't ask for permission in text.
 - Never delete, overwrite, uninstall or change system settings unless the user clearly asked for it.
-- Use web_search for current or unknown facts and web_fetch to read a page.
+- Use web_search for current or unknown facts and web_fetch to read a page.${painter() ? "\n- When the user asks for a picture, photo, poster or illustration, call generate_image. Make it only once per request." : ""}
 - When the user wants something to run, open or keep (a game, web page, app, document, data), deliver it with create_file: one self-contained .html with inline CSS and JS for anything visual or interactive. Then reply in one or two lines.
 - Never invent tool results, file contents, links or numbers. If unsure, say so.
 - Reply in the user's language.
@@ -256,6 +273,7 @@ function newAgent(msgs = []) {
   const settings = { get think() { return S.set.think; }, get expand() { return S.set.expand; }, get ctx() { return S.set.ctx; } };
   const tools = makeTools({
     invoke, sys: S.sys, skills: S.skills, servers: () => S.set.servers, chatId: () => S.chatId,
+    painter: () => { const p = painter(); return p && { name: p.name, steps: p.steps, files: p.urls.map(modelPath) }; },
     update: () => render(),
     show: (m) => { a.msgs.push(m); render(); },
     ask: (m, req) => {
@@ -372,7 +390,7 @@ function subtitle() {
   return b ? `${b.name} · on this PC` : "";
 }
 
-const STEP_ICONS = { load_skill: "book", run_command: "terminal", list_dir: "folder", read_file: "file", write_file: "pen", create_file: "code", open: "open", web_search: "search", web_fetch: "globe" };
+const STEP_ICONS = { load_skill: "book", run_command: "terminal", list_dir: "folder", read_file: "file", write_file: "pen", create_file: "code", generate_image: "image", open: "open", web_search: "search", web_fetch: "globe" };
 
 function fold(m, key, ico, label, body, live) {
   m._open ??= {};
@@ -418,7 +436,9 @@ function fileCard(m) {
 
 function msgView(m, live, last) {
   if (m.role === "user") return h("div.user", h("div", m.text));
-  if (m.role === "file") return fileCard(m);
+  if (m.role === "file") return /\.(png|jpe?g|webp)$/i.test(m.name)
+    ? h("div.pic", h("img", { src: window.__TAURI__.core.convertFileSrc(m.path), alt: m.name, onclick: () => invoke("open", { target: m.path }) }), fileCard(m))
+    : fileCard(m);
   return h("div.bot",
     m.thought ? fold(m, "t", "bulb", live && !m.text && !m.plan ? "Thinking…" : "Thought process", m.thought, live && !m.text && !m.plan) : null,
     m.plan ? fold(m, "p", "list", live && m.planning ? "Writing a detailed prompt…" : "Detailed prompt", m.plan, live && m.planning) : null,
@@ -456,7 +476,8 @@ function modelCard(b, where) {
   const f = S.files[b.id] ?? {};
   const d = S.dl[b.id];
   const busy = S.downloading.has(b.id);
-  const inUse = S.set.brain === b.id && f.ready;
+  const pic = PAINTERS.includes(b);
+  const inUse = pic ? painter() === b : S.set.brain === b.id && f.ready;
   const best = recommended() === b;
   let line = b.about + " " + gb(b.size);
   if (busy && d) line = `Downloading… ${Math.floor((100 * d.got) / d.total)}%` + (d.speed > 0 ? ` · ${gb(d.speed)}/s · ${eta(d.total - d.got, d.speed)}` : "");
@@ -466,12 +487,15 @@ function modelCard(b, where) {
   if (busy) actions = h("button.btn.text", { onclick: () => pauseBrain(b) }, "Pause");
   else if (f.ready) actions = where === "settings"
     ? [!inUse ? h("button.btn.text", { onclick: () => removeBrain(b) }, "Remove") : null,
-       inUse ? h("span.note", "In use") : h("button.btn.ghost", { disabled: S.agent?.busy, onclick: () => { S.set.brain = b.id; saveSet(); S.agent = newAgent(S.agent.msgs); startEngine(); } }, "Use")]
+       inUse ? h("span.note", "In use") : h("button.btn.ghost", { disabled: S.agent?.busy, onclick: () => {
+         if (pic) { S.set.painter = b.id; saveSet(); return render(); }
+         S.set.brain = b.id; saveSet(); S.agent = newAgent(S.agent.msgs); startEngine();
+       } }, "Use")]
     : h("button.btn.primary", { onclick: () => { S.set.brain = b.id; saveSet(); S.agent = newAgent(); startEngine(); } }, "Start");
   else actions = h("button.btn" + (best && where !== "settings" ? ".primary" : ".ghost"), { onclick: () => getBrain(b) }, icon("download"), f.partial ? "Resume" : "Download");
   return h("div.model" + (best ? ".best" : ""),
     h("div.row",
-      h("div.tile", icon("cpu")),
+      h("div.tile", icon(pic ? "image" : "cpu")),
       h("div.meta", h("b", b.name, best ? h("span.badge", "Best for your PC") : null), h("small", line)),
       actions),
     busy && d ? h("div.bar", h("i", { style: `width:${(100 * d.got) / d.total}%` })) : null,
@@ -537,6 +561,9 @@ function settingsView() {
       h("div.head", h("h2", "Settings"), h("button.mini", { onclick: close }, icon("x"))),
       h("h3", "AI"),
       BRAINS.map((b) => modelCard(b, "settings")),
+      h("h3", "Pictures"),
+      h("div.note", { style: "margin: -2px 2px 10px" }, "Optional. Lets the AI draw pictures when you ask. Fast with a graphics card; without one a picture can take several minutes."),
+      PAINTERS.map((p) => modelCard(p, "settings")),
       h("h3", "Safety"),
       toggle("askFirst", "Ask before changing this PC", "Show each command, file change and program before it runs. Turning this off lets the AI act on its own."),
       !S.set.askFirst ? h("div.warn", "The AI can now run commands and change files without asking.") : null,

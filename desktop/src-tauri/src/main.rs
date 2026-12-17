@@ -147,6 +147,31 @@ struct Ran {
 }
 
 /// Runs a command in PowerShell (Windows) or sh, with stdout and stderr together, killed after [timeout] seconds.
+/// Draws a picture with the bundled stable-diffusion.cpp CLI (resources/sd). [args] name the model files,
+/// prompt and size; the PNG goes to [out]. Returns its size in bytes, or the engine's last log lines.
+// shortcut: Stop in the chat doesn't kill a picture already being drawn; it finishes and is dropped.
+#[tauri::command]
+async fn paint(app: AppHandle, args: Vec<String>, out: String) -> Result<u64, String> {
+    let exe = app.path().resource_dir().map_err(err)?.join("sd").join(if cfg!(windows) { "sd-cli.exe" } else { "sd-cli" });
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(d) = std::path::Path::new(&out).parent() {
+            std::fs::create_dir_all(d).map_err(err)?;
+        }
+        let mut cmd = Command::new(&exe);
+        cmd.args(&args).arg("-o").arg(&out).stdin(Stdio::null());
+        hide(&mut cmd);
+        let o = cmd.output().map_err(|e| format!("The picture engine couldn't start: {e}"))?;
+        match std::fs::metadata(&out) {
+            Ok(m) if o.status.success() => Ok(m.len()),
+            _ => {
+                let log = String::from_utf8_lossy(&o.stderr).into_owned() + &String::from_utf8_lossy(&o.stdout);
+                let tail: Vec<&str> = log.lines().filter(|l| !l.trim().is_empty() && !l.contains('|')).collect();
+                Err(tail[tail.len().saturating_sub(6)..].join("\n"))
+            }
+        }
+    }).await.map_err(err)?
+}
+
 #[tauri::command]
 async fn run_command(command: String, cwd: Option<String>, timeout: Option<u64>) -> Result<Ran, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -307,7 +332,7 @@ fn main() {
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             sys_info, engine_start, engine_status, download, download_stop, downloads, run_command,
-            read_file, write_file, delete_file, list_dir, file_sizes, http, skills, open
+            read_file, write_file, delete_file, list_dir, file_sizes, http, skills, open, paint
         ])
         .build(tauri::generate_context!())
         .expect("error while starting LocalRunner");

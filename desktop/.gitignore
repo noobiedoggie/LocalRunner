@@ -3,3 +3,5 @@ src-tauri/target/
 src-tauri/gen/
 llama/*
 !llama/.gitkeep
+sd/*
+!sd/.gitkeep

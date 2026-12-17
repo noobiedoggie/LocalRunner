@@ -10,7 +10,8 @@
       { "title": "LocalRunner", "width": 1240, "height": 820, "minWidth": 760, "minHeight": 520, "backgroundColor": "#000000", "theme": "Dark", "dragDropEnabled": false }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:*"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: asset: http://asset.localhost; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:*",
+      "assetProtocol": { "enable": true, "scope": ["$DOCUMENT/LocalRunner/**"] }
     }
   },
   "bundle": {
@@ -19,7 +20,7 @@
     "publisher": "LocalRunner",
     "shortDescription": "Private AI that runs on your PC",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico", "icons/icon.png"],
-    "resources": { "../llama/": "llama/", "../../app/src/main/assets/skills/": "skills/" },
+    "resources": { "../llama/": "llama/", "../sd/": "sd/", "../../app/src/main/assets/skills/": "skills/" },
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper" },
       "nsis": { "installMode": "currentUser", "installerIcon": "icons/icon.ico" }

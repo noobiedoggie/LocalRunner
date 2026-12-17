@@ -114,6 +114,11 @@ pub fn run(job: &Job, url: &str, dest: &Path) -> Result<bool, String> {
     let (cdn, size) = probe(&c, url)?;
     let cdn = Mutex::new(cdn);
     job.total.store(size, Ordering::Relaxed);
+    // already here, e.g. a text encoder shared by two picture makers
+    if fs::metadata(dest).map(|m| m.len() == size).unwrap_or(false) {
+        job.got.store(size, Ordering::Relaxed);
+        return Ok(true);
+    }
     if let Some(d) = dest.parent() {
         fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
