@@ -18,7 +18,8 @@ static llama_model *g_model = nullptr;
 static llama_context *g_ctx = nullptr;
 static std::vector<llama_token> g_tokens;  // everything currently in the context
 static std::atomic<bool> g_stop{false};
-static constexpr int BATCH = 512;
+static std::atomic<int> g_done{0}, g_total{0};  // progress of the current append(), read from the UI thread
+static constexpr int BATCH = 256;  // small enough for smooth progress, ~2% slower than 512
 
 static void log_cb(ggml_log_level level, const char *text, void *) {
     if (level >= GGML_LOG_LEVEL_WARN) __android_log_print(ANDROID_LOG_WARN, TAG, "%s", text);
@@ -53,6 +54,7 @@ static bool decode(const std::vector<llama_token> &toks, bool want_logits) {
             LOGE("decode failed");
             return false;
         }
+        g_done += (int) n;
         if (g_stop) return false;
     }
     return true;
@@ -115,7 +117,15 @@ JNIEXPORT jboolean JNICALL Java_com_localrunner_Llm_append(JNIEnv *env, jobject,
     g_stop = false;
     auto toks = common_tokenize(g_ctx, jbytes(env, text), false, true);
     if (g_tokens.size() + toks.size() >= llama_n_ctx(g_ctx)) return JNI_FALSE;
+    g_done = 0;
+    g_total = (int) toks.size();
     return decode(toks, true) ? JNI_TRUE : JNI_FALSE;
+}
+
+// Percent of the running append(); safe to call from any thread.
+JNIEXPORT jint JNICALL Java_com_localrunner_Llm_progress(JNIEnv *, jobject) {
+    const int t = g_total;
+    return t > 0 ? std::min(100, g_done * 100 / t) : 0;
 }
 
 JNIEXPORT jboolean JNICALL Java_com_localrunner_Llm_saveState(JNIEnv *env, jobject, jstring path) {

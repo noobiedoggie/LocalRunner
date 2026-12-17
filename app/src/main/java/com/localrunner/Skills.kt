@@ -11,7 +11,7 @@ class Skill(val name: String, val description: String, val triggers: List<String
 
 private val ACRONYMS = setOf("sql", "api", "ui", "ux", "cv", "mcp", "diy")
 
-/** Skills live in assets/skills, one .md file each. Only name + description go in the system prompt; the body is
+/** Skills live in assets/skills, one .md file each. Only names go in the system prompt; the body is
  *  returned by the load_skill tool when the model asks for it. */
 object Skills {
     lateinit var all: List<Skill>

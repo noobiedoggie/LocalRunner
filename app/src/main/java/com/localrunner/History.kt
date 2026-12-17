@@ -23,7 +23,7 @@ object History {
     fun save(id: String, msgs: List<Msg>) {
         val title = msgs.firstOrNull { it.role == "user" }?.text?.lineSequence()?.first()?.take(80) ?: return
         val arr = JSONArray(msgs.map { m ->
-            JSONObject().put("role", m.role).put("text", m.text).put("thought", m.thought).put("image", m.image.orEmpty())
+            JSONObject().put("role", m.role).put("text", m.text).put("thought", m.thought).put("path", m.path.orEmpty())
                 .put("steps", JSONArray(m.steps.map { JSONObject().put("kind", it.kind).put("label", it.label) }))
         })
         val time = System.currentTimeMillis()
@@ -36,7 +36,7 @@ object History {
         val arr = JSONObject(File(dir, "$id.json").readText()).getJSONArray("msgs")
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
-            Msg(o.getString("role"), o.optString("text"), o.optString("image").ifEmpty { null }).apply {
+            Msg(o.getString("role"), o.optString("text"), o.optString("path").ifEmpty { o.optString("image") }.ifEmpty { null }).apply {
                 thought = o.optString("thought")
                 val s = o.optJSONArray("steps") ?: JSONArray()
                 for (k in 0 until s.length()) s.getJSONObject(k).let { steps += Step(it.getString("kind"), it.getString("label")) }
@@ -46,6 +46,7 @@ object History {
 
     fun delete(id: String) {
         File(dir, "$id.json").delete()
+        Tools.outDir(id).deleteRecursively()
         chats.removeAll { it.id == id }
     }
 }

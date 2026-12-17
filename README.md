@@ -10,9 +10,9 @@ On first start open Settings and download:
 - **SDXS 512 · Image** (0.7 GB), optional; only loaded when the model calls `generate_image`.
 
 ## How it works
-- `llama.cpp` (JNI, CPU variant picked at runtime, KleidiAI) runs the model. The system prompt is prefilled once and cached to disk, so new chats start instantly.
-- Skills live in `app/src/main/assets/skills/*.md`. Only their names and one-line descriptions are in the prompt; the model calls `load_skill` to read a full playbook.
-- Tools: `load_skill`, `web_search`, `web_fetch`, `run_js` (sandboxed WebView), `generate_image` (stable-diffusion.cpp, 1 step), `mcp_tools` / `mcp_call` (Streamable HTTP MCP servers, with optional token).
+- `llama.cpp` (JNI, CPU variant picked at runtime, KleidiAI) runs the model. The system prompt (~1.1k tokens) is read once, with a progress %, and cached to disk; the date is appended after the cache so it stays valid, and new chats start instantly.
+- Skills live in `app/src/main/assets/skills/*.md`. Only their names are in the prompt, and each message gets the skills its words match as a hint; the model calls `load_skill` to read a full playbook.
+- Tools: `load_skill`, `web_search`, `web_fetch`, `run_js` (sandboxed WebView), `generate_image` (stable-diffusion.cpp, 1 step), `create_file` / `make_zip` (files the AI makes show as cards with Open, Save to Downloads and Share; web pages, games and SVG drawings run inside the app), `mcp_tools` / `mcp_call` (Streamable HTTP MCP servers, with optional token).
 - Connectors: tap one and sign in on the service's own page (MCP OAuth: discovery, dynamic client registration, PKCE, `localhost` redirect). Services without self-registration (GitHub) take a token; Zapier and Composio take your personal MCP link. Any other MCP server can be added by URL.
 - Chats are saved on the phone (drawer on the left). Reopening one replays its latest turns into the model when you write again.
 

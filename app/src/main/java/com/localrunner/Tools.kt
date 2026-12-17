@@ -18,6 +18,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlin.coroutines.resume
 import kotlin.random.Random
 
@@ -51,6 +53,10 @@ object Tools {
         add(fn("web_search", "Search the web. Returns titles, links and snippets.", "query" to "search query"))
         add(fn("web_fetch", "Read a web page as plain text.", "url" to "full URL"))
         add(fn("run_js", "Run JavaScript for exact math, dates, data and text work. Returns the last expression; console.log is captured.", "code" to "JavaScript code"))
+        add(fn("create_file", "Save a file the user can open, save or share: a web page or game (.html), code, notes (.md), data (.csv, .json), a drawing (.svg). Write the complete file.",
+            "name" to "file name with extension, e.g. snake.html", "content" to "the complete file content"))
+        add(fn("make_zip", "Pack files made with create_file in this chat into one .zip the user can download.",
+            "name" to "zip name, e.g. project.zip", "files" to "comma-separated file names, or empty for all"))
         if (App.IMG.ready) add(fn("generate_image", "Draw a 512x512 image on the phone. Use only when the user wants a picture.", "prompt" to "English, comma-separated visual keywords: subject, details, style, lighting"))
         if (App.servers.isNotEmpty()) {
             add(fn("mcp_tools", "List the tools of a connected MCP server.", "server" to "server name"))
@@ -67,6 +73,8 @@ object Tools {
             "web_fetch" -> "Read ${runCatching { URL(a["url"]).host.removePrefix("www.") }.getOrDefault("a web page")}"
             "run_js" -> "Ran a calculation"
             "generate_image" -> "Drew an image"
+            "create_file" -> "Created ${a["name"].orEmpty().trim().substringAfterLast('/')}"
+            "make_zip" -> "Packed files into ${a["name"].orEmpty().trim()}"
             "mcp_tools" -> "Checked what ${a["server"].orEmpty()} can do"
             "mcp_call" -> "Used ${a["server"].orEmpty()} · ${a["tool"].orEmpty().replace('_', ' ')}"
             else -> c.name
@@ -80,6 +88,8 @@ object Tools {
         "web_fetch" -> "Reading a page…"
         "run_js" -> "Calculating…"
         "generate_image" -> "Drawing your image…"
+        "create_file" -> "Saving ${c.args["name"].orEmpty().trim()}…"
+        "make_zip" -> "Zipping…"
         else -> "Using ${c.args["server"].orEmpty()}…"
     }
 
@@ -91,7 +101,8 @@ object Tools {
         return mcp.getOrPut(s.name) { Mcp(s) }
     }
 
-    suspend fun run(c: Call, onImage: (String) -> Unit): String = try {
+    /** [show] puts a picture or file the tool made into the chat. */
+    suspend fun run(c: Call, show: (Msg) -> Unit): String = try {
         val a = c.args
         when (c.name) {
             "load_skill" -> Skills.get(a["name"].orEmpty())?.body
@@ -99,7 +110,9 @@ object Tools {
             "web_search" -> io { search(a.getValue("query")) }
             "web_fetch" -> io { fetch(a.getValue("url")) }
             "run_js" -> js(a.getValue("code"))
-            "generate_image" -> withContext(Dispatchers.Default) { image(a.getValue("prompt"), onImage) }
+            "generate_image" -> withContext(Dispatchers.Default) { image(a.getValue("prompt"), show) }
+            "create_file" -> io { save(a.getValue("name"), a.getValue("content"), show) }
+            "make_zip" -> io { zip(a.getValue("name"), a["files"].orEmpty(), show) }
             "mcp_tools" -> io { server(a["server"]).describe() }
             "mcp_call" -> io {
                 server(a["server"]).call(a.getValue("tool"), JSONObject(a["arguments"]?.ifBlank { "{}" } ?: "{}"))
@@ -160,7 +173,27 @@ object Tools {
         return if (type.contains("html") || body.trimStart().startsWith("<")) text(body) else body
     }
 
-    private fun image(prompt: String, onImage: (String) -> Unit): String {
+    /** Files the AI made in a chat live in filesDir/out/<chat id>. */
+    fun outDir(chat: String?) = File(App.ctx.filesDir, "out/${chat ?: "tmp"}")
+
+    private fun save(name: String, content: String, show: (Msg) -> Unit): String {
+        val n = safeName(name) ?: error("Give the file a name, like page.html")
+        val f = File(outDir(Agent.chatId), n).apply { parentFile?.mkdirs(); writeText(content) }
+        show(Msg("file", path = f.path))
+        return "Saved $n (${f.length() / 1024 + 1} KB). The user sees it with Open, Save and Share buttons. Do not repeat its content; reply with one short line."
+    }
+
+    private fun zip(name: String, files: String, show: (Msg) -> Unit): String {
+        val dir = outDir(Agent.chatId)
+        val n = safeName(if (name.trim().endsWith(".zip", true)) name else name.trim() + ".zip") ?: error("Give the zip a name")
+        val out = File(dir, n)
+        val count = zipFiles(dir, files.split(',', '\n').mapNotNull { safeName(it) }.toSet(), out)
+        if (count == 0) error("No files to zip. Create them with create_file first.")
+        show(Msg("file", path = out.path))
+        return "Packed $count files into $n. The user sees it with Save and Share buttons. Reply with one short line."
+    }
+
+    private fun image(prompt: String, show: (Msg) -> Unit): String {
         val w = 512
         val rgb = Sd.generate(App.IMG.file.path, prompt, "", w, w, 1, 1.0f, Random.nextLong(1, Int.MAX_VALUE.toLong()), App.threads)
             ?: error(Sd.lastError())
@@ -169,7 +202,7 @@ object Tools {
         }
         val f = File(App.ctx.filesDir, "images/${System.currentTimeMillis()}.png").apply { parentFile?.mkdirs() }
         f.outputStream().use { Bitmap.createBitmap(px, w, w, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
-        onImage(f.path)
+        show(Msg("image", path = f.path))
         return "The image is now shown to the user. Reply with one short line, do not describe it."
     }
 
@@ -203,4 +236,25 @@ object Tools {
             wv.destroy()
         }
     }
+}
+
+/** Keeps a file name the AI chose inside its chat folder: sub-folders are fine, "..", "." and absolute paths are dropped. */
+fun safeName(name: String): String? = name.replace('\\', '/').split('/').map { it.trim() }
+    .filter { it.isNotBlank() && it != "." && it != ".." }
+    .joinToString("/").takeIf { it.isNotEmpty() && it.length <= 200 }
+
+/** Zips the files under [dir] (all but other zips, or only [only]) into [out]; returns how many went in. */
+fun zipFiles(dir: File, only: Set<String>, out: File): Int {
+    val files = dir.walkTopDown().filter { it.isFile && !it.name.endsWith(".zip", true) }
+        .map { it.relativeTo(dir).invariantSeparatorsPath to it }
+        .filter { only.isEmpty() || it.first in only }.toList()
+    if (files.isEmpty()) return 0
+    ZipOutputStream(out.outputStream()).use { z ->
+        files.forEach { (p, f) ->
+            z.putNextEntry(ZipEntry(p))
+            f.inputStream().use { it.copyTo(z) }
+            z.closeEntry()
+        }
+    }
+    return files.size
 }

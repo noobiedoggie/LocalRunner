@@ -8,6 +8,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -20,7 +22,8 @@ import java.util.concurrent.atomic.AtomicLong
 /** One tool use shown under an answer: [kind] is the tool name, [label] the plain-language line. */
 class Step(val kind: String, val label: String)
 
-class Msg(val role: String, text: String = "", val image: String? = null) {
+/** [path] is the picture of an "image" message or the file of a "file" message. */
+class Msg(val role: String, text: String = "", val path: String? = null) {
     val id = ids.incrementAndGet()
     var text by mutableStateOf(text)
     var thought by mutableStateOf("")
@@ -57,6 +60,8 @@ object Agent {
     var status by mutableStateOf("")
     var busy by mutableStateOf(false)
     var chatId by mutableStateOf<String?>(null)
+    var percent by mutableStateOf<Int?>(null)  // how far the model has read a long prompt
+    var writing by mutableStateOf("")  // the file the model is writing right now, with its size so far
     private var replay: List<String>? = null  // turns of a reopened chat, fed before the next message
 
     private val llm = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
@@ -69,17 +74,17 @@ object Agent {
     @Volatile private var stopped = false
 
     private fun instructions() = buildString {
-        append("You are LocalRunner, a private assistant running fully offline on the user's phone.\n")
-        append("Today is ${LocalDate.now()}.\n\n")
+        append("You are LocalRunner, a private assistant running fully offline on the user's phone.\n\n")
         append("Rules:\n")
         append("- Answer directly and concisely. Go deep only when asked. Use Markdown lists, tables and code blocks when they help.\n")
         append("- Skills are expert playbooks. When a request matches a skill below, call load_skill with its name FIRST, then follow it. Usually one skill is enough. Never load skills for small talk or simple facts.\n")
         append("- Use tools only when they add something: web_search for current or unknown facts, web_fetch to read a page, run_js for exact math, dates and data.")
-        if (App.IMG.ready) append(" Call generate_image only when the user asks for a picture.")
-        append("\n- Never invent tool results, links, quotes or numbers. If unsure, say so.\n")
-        append("- Reply in the user's language.\n\n<skills>\n")
-        Skills.all.forEach { append(it.name).append(": ").append(it.description).append('\n') }
-        append("</skills>\n")
+        append("\n- When the user wants something to run, open or keep (a game, web page, app, document, data, code), deliver it with create_file instead of pasting long code: one self-contained .html with inline CSS and JS for anything visual or interactive. For several files, create each, then make_zip. Then reply in one or two lines.\n")
+        append(if (App.IMG.ready) "- Call generate_image only when the user asks for a picture or photo.\n" else "- For a picture, draw it as an .svg file with create_file.\n")
+        append("- Never invent tool results, links, quotes or numbers. If unsure, say so.\n")
+        append("- Reply in the user's language.\n\n")
+        // names only: half the prompt to read on a phone, and each message already gets matching skills as a hint
+        append("Skills: ").append(Skills.all.joinToString(", ") { it.name }).append('\n')
         if (App.servers.isNotEmpty()) {
             append("\nConnected MCP servers (use mcp_tools to see their tools, then mcp_call):\n")
             App.servers.forEach { append("- ").append(it.name).append('\n') }
@@ -105,7 +110,7 @@ object Agent {
                 replay?.let { turns ->
                     replay = null
                     status = "Reading this chat again…"
-                    withContext(llm) { turns.forEach { feed(it) } }
+                    withContext(llm) { reading { turns.forEach { feed(it) } } }
                 }
                 val hint = Skills.match(text).joinToString { it.name }
                 var chunk = userTurn(text.trim() + if (hint.isEmpty()) "" else "\n\n(Matching skills: $hint)", App.think)
@@ -113,13 +118,14 @@ object Agent {
                     val m = Msg("assistant").also { msgs += it }
                     status = ""
                     val raw = withContext(llm) { feed(chunk); generate(m) }
+                    writing = ""
                     if (stopped) break
                     val calls = parseToolCalls(raw)
                     if (calls.isEmpty()) break
                     val results = calls.map { c ->
                         m.steps += Tools.step(c)
                         status = Tools.doing(c)
-                        Tools.run(c) { path -> scope.launch { msgs += Msg("image", image = path) } }
+                        Tools.run(c) { out -> scope.launch { msgs += out } }
                     }
                     if (stopped) break
                     chunk = toolTurn(results, App.think)
@@ -130,6 +136,7 @@ object Agent {
             } finally {
                 msgs.removeAll { it.role == "assistant" && it.text.isEmpty() && it.thought.isEmpty() && it.steps.isEmpty() }
                 busy = false
+                writing = ""
                 if (chatId == id) History.save(id, msgs)
             }
         }
@@ -186,8 +193,26 @@ object Agent {
             withContext(llm) {
                 history.clear()
                 open = false
-                baseFile?.let { Llm.loadState(it.path) }
+                restoreBase()
             }
+        }
+    }
+
+    /** The cached system prompt, then today's date (kept out of the cache so it stays valid for days). */
+    private fun restoreBase(): Boolean {
+        val f = baseFile ?: return false
+        return Llm.loadState(f.path) && Llm.append(dateTail().toByteArray())
+    }
+
+    private fun dateTail() = "\n\nToday is ${LocalDate.now()}.$END"
+
+    /** Runs [block] (on the model thread) while the UI shows how much of the prompt has been read. */
+    private fun <T> reading(block: () -> T): T {
+        val poll = scope.launch { while (true) { percent = Llm.progress(); delay(300) } }
+        try {
+            return block()
+        } finally {
+            scope.launch { poll.cancelAndJoin(); percent = null }
         }
     }
 
@@ -212,14 +237,14 @@ object Agent {
             loadedKey = key
             baseKey = null
         }
-        val sys = systemPrompt(Tools.schemas().map { it.toString() }, instructions())
+        val sys = systemPrompt(Tools.schemas().map { it.toString() }, instructions()).removeSuffix(END)
         val bKey = Integer.toHexString((key + sys).hashCode()) + sys.length
         if (bKey != baseKey) {
             status = "Getting ready…"
             val f = File(App.ctx.cacheDir, "base-$bKey.bin")
             if (!(f.exists() && Llm.loadState(f.path))) {
                 Llm.reset()
-                if (!Llm.append(sys.toByteArray())) {
+                if (!reading { Llm.append(sys.toByteArray()) }) {
                     status = if (stopped) "" else "Memory setting too small. Raise it in Settings."
                     return false
                 }
@@ -227,6 +252,10 @@ object Agent {
                 App.ctx.cacheDir.listFiles()?.filter { it.name.startsWith("base-") && it != f }?.forEach { it.delete() }
             }
             baseFile = f
+            if (!Llm.append(dateTail().toByteArray())) {
+                status = "Memory setting too small. Raise it in Settings."
+                return false
+            }
             baseKey = bKey
             if (history.isNotEmpty()) rebuild(reserve())
         }
@@ -248,8 +277,7 @@ object Agent {
 
     /** Context full: restart from the system prompt and keep the newest whole turns that fit in half the room. */
     private fun rebuild(need: Int) {
-        val f = baseFile ?: return
-        Llm.loadState(f.path)
+        if (!restoreBase()) return
         val budget = (Llm.nCtx() - Llm.nPast() - need) / 2
         var start = history.size
         var sum = 0
@@ -294,6 +322,13 @@ object Agent {
         m.thought = if (think) raw.substringBefore("</think>").trim() else ""
         val answer = if (!think) raw else if (done) raw.substringAfter("</think>") else ""
         m.text = answer.replace(Regex("<tool_call>[\\s\\S]*?(</tool_call>|$)"), "").trim()
+        writing = raw.substringAfterLast("<tool_call>", "")
+            .takeIf { "</tool_call>" !in it && "<function=create_file>" in it }
+            ?.let { call ->
+                val name = Regex("<parameter=name>\\s*([^<\\n]+)").find(call)?.groupValues?.get(1)?.trim() ?: "a file"
+                val lines = call.substringAfter("<parameter=content>", "").count { it == '\n' }
+                "Writing $name" + if (lines > 1) " · $lines lines" else ""
+            }.orEmpty()
         if (think && !done) status = "Thinking…"
         else if (status == "Thinking…") status = ""
     }

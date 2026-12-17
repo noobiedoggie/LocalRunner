@@ -1,7 +1,7 @@
 ---
 name: web-frontend
 description: Build web pages and UIs with HTML, CSS, Tailwind and accessibility.
-triggers: html, css, website, web page, webpage, landing page code, tailwind, flexbox, css grid, responsive, frontend, front-end, dark mode, animation css
+triggers: html, css, website, web page, webpage, landing page code, tailwind, flexbox, css grid, responsive, frontend, front-end, dark mode, animation css, snake game, html game, browser game, code a game, code me a game, make a game, build a game, make me a game, tetris, pong, flappy, breakout, minesweeper, calculator app, todo app, to-do app, web app, quiz app, timer app
 ---
 # Web front-end
 
@@ -38,4 +38,4 @@ Minimal JS, defer scripts, preload key fonts (`font-display: swap`), compress im
 Clear hierarchy (size, weight, color), generous whitespace, max line length ~65-75 characters, 1-2 fonts, consistent radius and shadows, one accent color for actions.
 
 ## Output
-A complete single-file HTML (with `<style>` and `<script>`) when the user wants something they can open directly; otherwise component code for their framework. Mention how to view it (save as index.html, open in a browser).
+A complete single-file HTML (with `<style>` and `<script>`) saved with create_file when the user wants something they can open directly: it plays right in the app when they tap Open, so don't paste the code again. Make it work on a phone: touch and swipe controls, a viewport meta tag, sizes that fit a narrow screen. Otherwise component code for their framework in a fenced block.

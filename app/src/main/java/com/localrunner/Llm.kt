@@ -1,6 +1,6 @@
 package com.localrunner
 
-/** llama.cpp engine (app/src/main/cpp/llm.cpp). All calls must come from one thread. */
+/** llama.cpp engine (app/src/main/cpp/llm.cpp). All calls must come from one thread, except [progress]. */
 object Llm {
     fun interface Sink { fun onBytes(b: ByteArray) }
 
@@ -17,5 +17,6 @@ object Llm {
     external fun saveState(path: String): Boolean
     external fun loadState(path: String): Boolean
     external fun stop()
+    external fun progress(): Int
     external fun generate(maxTokens: Int, temp: Float, topP: Float, topK: Int, presence: Float, sink: Sink): Int
 }

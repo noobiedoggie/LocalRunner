@@ -1,10 +1,6 @@
 package com.localrunner
 
-import android.content.ContentValues
-import android.content.Context
 import android.graphics.BitmapFactory
-import android.os.Environment
-import android.provider.MediaStore
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -140,7 +136,8 @@ private fun ChatBody(openDrawer: () -> Unit, openSettings: () -> Unit) {
                 Text("LocalRunner", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 val st = Agent.status
                 Text(
-                    st.ifEmpty { "Qwen3.5 9B · on this phone" }, color = if (st.isEmpty()) Dim else Muted,
+                    if (st.isEmpty()) "Qwen3.5 9B · on this phone" else st + Agent.percent?.let { " $it%" }.orEmpty(),
+                    color = if (st.isEmpty()) Dim else Muted,
                     fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -228,23 +225,29 @@ private fun Welcome(pick: (String) -> Unit, openSettings: () -> Unit) {
 @Composable
 private fun Message(m: Msg, last: Boolean, endOfTurn: Boolean) {
     when (m.role) {
-        "user" -> Box(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp), contentAlignment = Alignment.CenterEnd) {
-            SelectionContainer {
-                Text(
-                    m.text, fontSize = 16.sp, lineHeight = 23.sp,
-                    modifier = Modifier.widthIn(max = 310.dp).clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp))
-                        .background(Surface2).padding(horizontal = 16.dp, vertical = 11.dp),
-                )
+        "user" -> Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp)) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                SelectionContainer {
+                    Text(
+                        m.text, fontSize = 16.sp, lineHeight = 23.sp,
+                        modifier = Modifier.widthIn(max = 310.dp).clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp))
+                            .background(Surface2).padding(horizontal = 16.dp, vertical = 11.dp),
+                    )
+                }
             }
+            // before the answer starts (loading or reading the prompt), say so right under the question
+            if (last && Agent.busy) Typing(statusLine())
         }
         "image" -> ImageMessage(m)
+        "file" -> FileMessage(m)
         else -> {
             val working = last && Agent.busy
             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).animateContentSize()) {
                 if (m.thought.isNotEmpty()) Thought(m, live = working && m.text.isEmpty())
                 m.steps.forEachIndexed { i, s -> StepRow(s, spinning = working && i == m.steps.lastIndex) }
                 if (m.text.isNotEmpty()) SelectionContainer { Markdown(m.text) }
-                else if (working && m.thought.isEmpty() && m.steps.isEmpty()) Typing()
+                else if (working && m.thought.isEmpty() && m.steps.isEmpty() && Agent.writing.isEmpty()) Typing(statusLine())
+                if (working && Agent.writing.isNotEmpty()) StepRow(Step("create_file", Agent.writing), spinning = true)
                 if (m.text.isNotEmpty() && endOfTurn && !working) CopyButton(m.text)
             }
         }
@@ -281,6 +284,8 @@ private fun stepIcon(kind: String) = when (kind) {
     "web_fetch" -> R.drawable.ic_file_text
     "run_js" -> R.drawable.ic_calculator
     "generate_image" -> R.drawable.ic_image
+    "create_file" -> R.drawable.ic_file_code
+    "make_zip" -> R.drawable.ic_file_archive
     else -> R.drawable.ic_plug
 }
 
@@ -296,11 +301,16 @@ private fun StepRow(s: Step, spinning: Boolean) {
     }
 }
 
+private fun statusLine() = Agent.status + Agent.percent?.let { " $it%" }.orEmpty()
+
 @Composable
-private fun Typing() {
+private fun Typing(label: String = "") {
     val t = rememberInfiniteTransition(label = "typing")
     val a by t.animateFloat(0.2f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "alpha")
-    Image(painterResource(R.drawable.logo), null, Modifier.padding(vertical = 6.dp).size(26.dp).alpha(a))
+    Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Image(painterResource(R.drawable.logo), null, Modifier.size(26.dp).alpha(a))
+        if (label.isNotEmpty()) Text(label, Modifier.padding(start = 10.dp), color = Muted, fontSize = 14.sp)
+    }
 }
 
 @Composable
@@ -317,33 +327,19 @@ private fun CopyButton(text: String) {
 @Composable
 private fun ImageMessage(m: Msg) {
     val ctx = LocalContext.current
-    val path = m.image ?: return
+    val path = m.path ?: return
     val bmp = remember(path) { BitmapFactory.decodeFile(path)?.asImageBitmap() } ?: return
     var saved by remember { mutableStateOf(false) }
     Column(Modifier.padding(vertical = 8.dp)) {
         Image(bmp, "Created image", Modifier.fillMaxWidth(0.86f).aspectRatio(1f).clip(RoundedCornerShape(20.dp)))
-        Row(
-            Modifier.padding(top = 6.dp).clip(CircleShape).clickable(enabled = !saved) { saved = saveImage(ctx, path) }
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Ico(if (saved) R.drawable.ic_check else R.drawable.ic_download, 16.dp, Muted)
-            Spacer(Modifier.width(8.dp))
-            Text(if (saved) "Saved to Photos" else "Save to Photos", color = Muted, fontSize = 13.sp)
+        Row(Modifier.padding(top = 4.dp)) {
+            Action(if (saved) R.drawable.ic_check else R.drawable.ic_download, if (saved) "Saved to Photos" else "Save to Photos", enabled = !saved) {
+                saved = saveCopy(ctx, File(path))
+            }
+            Action(R.drawable.ic_share, "Share") { share(ctx, File(path)) }
         }
     }
 }
-
-private fun saveImage(ctx: Context, path: String): Boolean = runCatching {
-    val values = ContentValues().apply {
-        put(MediaStore.Images.Media.DISPLAY_NAME, File(path).name)
-        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-        put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/LocalRunner")
-    }
-    val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
-    ctx.contentResolver.openOutputStream(uri)!!.use { out -> File(path).inputStream().use { it.copyTo(out) } }
-    true
-}.getOrDefault(false)
 
 @Composable
 private fun Composer(input: String, onInput: (String) -> Unit, send: () -> Unit) {

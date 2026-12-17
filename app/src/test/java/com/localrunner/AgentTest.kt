@@ -3,6 +3,7 @@ package com.localrunner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class AgentTest {
     /** Expected text rendered from Qwen3.5-9B's official chat_template.jinja (enable_thinking=false). */
@@ -56,5 +57,30 @@ class AgentTest {
         assertEquals("Email writing", t("email-writing"))
         assertEquals("SQL databases", t("sql-databases"))
         assertEquals("UI UX design", t("ui-ux-design"))
+    }
+
+    @Test
+    fun fileNamesStayInTheChatFolder() {
+        assertEquals("snake.html", safeName(" snake.html "))
+        assertEquals("game/main.js", safeName("/game/../main.js"))
+        assertEquals("etc/passwd", safeName("../../etc/passwd"))
+        assertEquals("a/b.txt", safeName("a\\b.txt"))
+        assertEquals(null, safeName(" / .. / . / "))
+    }
+
+    @Test
+    fun zipsTheChatFiles() {
+        val dir = kotlin.io.path.createTempDirectory().toFile()
+        File(dir, "index.html").writeText("<p>hi</p>")
+        File(dir, "css").mkdirs()
+        File(dir, "css/style.css").writeText("p{}")
+        File(dir, "old.zip").writeText("x")
+        val out = File(dir, "site.zip")
+        assertEquals(2, zipFiles(dir, emptySet(), out))
+        val names = java.util.zip.ZipFile(out).use { z -> z.entries().toList().map { it.name }.sorted() }
+        assertEquals(listOf("css/style.css", "index.html"), names)
+        assertEquals(1, zipFiles(dir, setOf("index.html"), File(dir, "one.zip")))
+        assertEquals(0, zipFiles(dir, setOf("missing.txt"), File(dir, "none.zip")))
+        dir.deleteRecursively()
     }
 }

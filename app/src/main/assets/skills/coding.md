@@ -1,7 +1,7 @@
 ---
 name: coding
 description: Write correct, clean code in any language, from scripts to apps.
-triggers: write code, code for, program, function that, script, implement, algorithm, coding, programming, class that, refactor, snippet, leetcode
+triggers: write code, code for, code me, program, function that, script, implement, algorithm, coding, programming, class that, refactor, snippet, leetcode, build an app, make an app, make me an app, app that, zip
 ---
 # Writing code
 
@@ -36,7 +36,8 @@ triggers: write code, code for, program, function that, script, implement, algor
 
 ## Output format
 1. One-sentence approach (skip for trivial asks).
-2. The complete code in one fenced block with the language tag; full files when the user needs to paste them, diffs/snippets only when they are editing existing code.
-3. How to run it (command), dependencies to install.
-4. Short notes: assumptions, limitations, next improvements (max 3 bullets).
+2. Something the user will open or run as-is (a game, a web page, a tool, a script file): save it with create_file, never paste it too. Anything visual or interactive is one self-contained .html with inline `<style>` and `<script>` so it runs when they tap Open. Several files: create each, then make_zip.
+3. Otherwise the complete code in one fenced block with the language tag; full files when the user needs to paste them, diffs/snippets only when they are editing existing code.
+4. How to run it (command), dependencies to install.
+5. Short notes: assumptions, limitations, next improvements (max 3 bullets).
 Don't pad with explanations of every line unless the user is learning.

@@ -90,6 +90,39 @@ class ScreensTest {
     }
 
     @Test
+    fun gettingReady() {
+        Agent.msgs += Msg("user", "code me a snake game")
+        Agent.busy = true
+        Agent.status = "Getting ready…"
+        Agent.percent = 45
+        try {
+            shot("chat_getting_ready") { ChatScreen {} }
+        } finally {
+            Agent.busy = false
+            Agent.status = ""
+            Agent.percent = null
+        }
+    }
+
+    @Test
+    fun files() {
+        val dir = Tools.outDir("demo").apply { mkdirs() }
+        val page = File(dir, "snake.html").apply { writeText("<!doctype html><title>Snake</title>" + "x".repeat(9000)) }
+        val zip = File(dir, "snake-game.zip").apply { writeText("z".repeat(4000)) }
+        Agent.msgs += Msg("user", "code me a snake game")
+        Agent.msgs += Msg("assistant").apply {
+            steps += Step("load_skill", "Used the Coding skill")
+            steps += Step("create_file", "Created snake.html")
+        }
+        Agent.msgs += Msg("file", path = page.path)
+        Agent.msgs += Msg("assistant", "Here's your game. Tap **Open** to play: arrow keys or swipe to steer.")
+        Agent.msgs += Msg("user", "zip it with a readme")
+        Agent.msgs += Msg("assistant").apply { steps += Step("make_zip", "Packed files into snake-game.zip") }
+        Agent.msgs += Msg("file", path = zip.path)
+        shot("chat_files") { ChatScreen {} }
+    }
+
+    @Test
     fun drawer() {
         val day = 86_400_000L
         val now = System.currentTimeMillis()

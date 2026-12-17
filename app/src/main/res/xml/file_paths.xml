@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- what Share can hand to other apps: files and pictures the AI made -->
+<paths>
+    <files-path name="out" path="out/" />
+    <files-path name="images" path="images/" />
+</paths>
