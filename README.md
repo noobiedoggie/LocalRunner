@@ -17,7 +17,7 @@ On first start open Settings and download:
 - Chats are saved on the phone (drawer on the left). Reopening one replays its latest turns into the model when you write again.
 
 ## Signing
-Without secrets, CI signs with a throwaway debug key, so each new build has to be installed fresh (uninstalling deletes downloaded models). For updatable builds add repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
+Without secrets, CI generates one key and keeps it in the Actions cache (`lr-signing-key-v1`), so each new APK installs over the previous one and the downloaded models stay. That cache is per branch and is dropped after 7 days without a build; for a key you control, add repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
 
 ## Credits
 Brand logos: [Simple Icons](https://simpleicons.org) (CC0; trademarks belong to their owners). UI icons: [Lucide](https://lucide.dev) (ISC). Fonts: Inter and Source Serif 4 (SIL Open Font License).

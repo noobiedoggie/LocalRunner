@@ -39,11 +39,26 @@ jobs:
             echo "LR_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
           fi
 
+      # Without those secrets, one generated key is kept in the Actions cache so every new APK
+      # still installs over the previous one (uninstalling would delete the downloaded AI).
+      - name: Cached signing key
+        if: env.LR_KEYSTORE == ''
+        uses: actions/cache@v4
+        with:
+          path: ~/lr-signing.jks
+          key: lr-signing-key-v1
+      - name: Use cached signing key
+        if: env.LR_KEYSTORE == ''
+        run: |
+          [ -f ~/lr-signing.jks ] || keytool -genkeypair -keystore ~/lr-signing.jks -storepass localrunner -keypass localrunner \
+            -alias localrunner -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=LocalRunner"
+          echo "LR_KEYSTORE=$HOME/lr-signing.jks" >> "$GITHUB_ENV"
+
       - name: Build
         env:
-          LR_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          LR_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          LR_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          LR_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'localrunner' }}
+          LR_KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'localrunner' }}
+          LR_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'localrunner' }}
         run: |
           ./gradlew --no-daemon testReleaseUnitTest assembleRelease 2>&1 | tee build.log
           exit ${PIPESTATUS[0]}
