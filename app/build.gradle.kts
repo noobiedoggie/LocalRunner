@@ -58,6 +58,10 @@ kotlin { jvmToolchain(17) }
 if (providers.gradleProperty("screens").isPresent) {
     apply(plugin = "app.cash.paparazzi")
     android.sourceSets.getByName("test").java.srcDir("src/screens/kotlin")
+    // Paparazzi 2 is built for Java 21; the app itself stays on 17.
+    tasks.withType<Test>().configureEach {
+        javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
+    }
 }
 
 dependencies {
