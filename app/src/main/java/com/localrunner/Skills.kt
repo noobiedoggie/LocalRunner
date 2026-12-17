@@ -17,10 +17,10 @@ object Skills {
 
     fun get(name: String): Skill? = all.find { it.name.equals(name.trim(), ignoreCase = true) }
 
-    /** Skills whose trigger words appear in the message, best first. */
+    /** Skills whose trigger words start a word in the message ("debug" matches "debugging"), best first. */
     fun match(text: String): List<Skill> {
-        val words = text.lowercase()
-        return all.map { s -> s to s.triggers.count { t -> words.contains(t) } }
+        val lower = text.lowercase()
+        return all.map { s -> s to s.triggers.count { t -> Regex("(?<![\\p{L}\\d])" + Regex.escape(t)).containsMatchIn(lower) } }
             .filter { it.second > 0 }.sortedByDescending { it.second }.take(2).map { it.first }
     }
 }
