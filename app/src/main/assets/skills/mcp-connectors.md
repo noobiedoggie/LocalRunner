@@ -1,7 +1,7 @@
 ---
 name: mcp-connectors
 description: Use connected MCP servers well: discover tools, call them, handle errors.
-triggers: mcp, connector, connected server, github repo, my issues, linear, notion, zapier, composio, hugging face, supabase, stripe, deepwiki, context7, documentation for library
+triggers: mcp, connector, connected server, github, my issues, linear, notion, zapier, composio, hugging face, supabase, stripe, deepwiki, context7, documentation for library
 ---
 # Using MCP servers and connectors
 

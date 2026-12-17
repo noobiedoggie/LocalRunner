@@ -1,7 +1,7 @@
 ---
 name: image-prompting
 description: Turn requests into great prompts for the on-device image model.
-triggers: image, picture, draw, drawing, illustration, generate an image, make an image, photo of, wallpaper, logo idea, sketch, painting, art of, render, portrait
+triggers: image, picture, draw, drawing, illustration, generate an image, make an image, photo of, wallpaper, logo, icon, sketch, painting, art of, render, portrait
 ---
 # Image prompting (on-device SDXS model)
 

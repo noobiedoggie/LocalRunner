@@ -1,6 +1,7 @@
 package com.localrunner
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentTest {
@@ -31,5 +32,16 @@ class AgentTest {
         assertEquals("Write emails.", s.description)
         assertEquals(listOf("email", "reply"), s.triggers)
         assertEquals("# Email\nBody", s.body)
+    }
+
+    @Test
+    fun everySkillIsComplete() {
+        val files = java.io.File("src/main/assets/skills").listFiles { f -> f.name.endsWith(".md") }!!
+        assertTrue(files.size >= 50)
+        files.forEach { f ->
+            val s = parse(f.readText())
+            assertEquals(f.name, s.name + ".md")
+            assertTrue(f.name, s.description.isNotEmpty() && s.triggers.isNotEmpty() && s.body.length > 800)
+        }
     }
 }
