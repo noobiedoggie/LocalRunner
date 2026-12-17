@@ -121,7 +121,10 @@ object Agent {
                     writing = ""
                     if (stopped) break
                     val calls = parseToolCalls(raw)
-                    if (calls.isEmpty()) break
+                    if (calls.isEmpty()) {
+                        showPasted(m)
+                        break
+                    }
                     val results = calls.map { c ->
                         m.steps += Tools.step(c)
                         status = Tools.doing(c)
@@ -140,6 +143,24 @@ object Agent {
                 if (chatId == id) History.save(id, msgs)
             }
         }
+    }
+
+    /** The model often pastes a whole web page as code: save it and show a file card in its place. */
+    private suspend fun showPasted(m: Msg) {
+        val found = pastedFiles(m.text)
+        if (found.isEmpty()) return
+        val dir = Tools.outDir(chatId)
+        val files = withContext(Dispatchers.IO) {
+            found.map { p ->
+                dir.mkdirs()
+                var f = File(dir, p.name)
+                var n = 2
+                while (f.exists()) f = File(dir, p.name.substringBeforeLast('.') + "-${n++}." + p.name.substringAfterLast('.'))
+                f.apply { writeText(p.code) }
+            }
+        }
+        m.text = found.fold(m.text) { t, p -> t.replace(p.block, "") }.replace(Regex("\n{3,}"), "\n\n").trim()
+        msgs.addAll(msgs.indexOf(m) + 1, files.map { Msg("file", path = it.path) })
     }
 
     fun stop() {

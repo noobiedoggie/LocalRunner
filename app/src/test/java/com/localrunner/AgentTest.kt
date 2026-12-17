@@ -83,4 +83,19 @@ class AgentTest {
         assertEquals(0, zipFiles(dir, setOf("missing.txt"), File(dir, "none.zip")))
         dir.deleteRecursively()
     }
+
+    @Test
+    fun pastedPagesBecomeFiles() {
+        val page = "<!DOCTYPE html>\n<html><head><title>Retro Snake</title></head><body>" + "x".repeat(300) + "</body></html>"
+        val answer = "Save this code as `snake.html` and open it.\n\n```html\n$page\n```\n\nHave fun!"
+        val found = pastedFiles(answer)
+        assertEquals(1, found.size)
+        assertEquals("snake.html", found[0].name)
+        assertEquals(page, found[0].code)
+        assertEquals("Save this code as `snake.html` and open it.\n\n\n\nHave fun!", answer.replace(found[0].block, ""))
+        assertEquals("retro-snake.html", pastedFiles("```html\n$page\n```")[0].name)
+        val svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\">" + "<circle r=\"1\"/>".repeat(30) + "</svg>"
+        assertEquals("drawing.svg", pastedFiles("```svg\n$svg\n```")[0].name)
+        assertEquals(0, pastedFiles("```python\nprint('hi')\n```\n```html\n<div>small</div>\n```").size)
+    }
 }

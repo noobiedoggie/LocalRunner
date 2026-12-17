@@ -258,3 +258,20 @@ fun zipFiles(dir: File, only: Set<String>, out: File): Int {
     }
     return files.size
 }
+
+/** A complete web page or drawing the model pasted as a code block, to show as a file instead. */
+class Pasted(val name: String, val code: String, val block: String)
+
+private val FENCE = Regex("```[\\w-]*[ \\t]*\\n([\\s\\S]*?)\\n?```")
+
+fun pastedFiles(text: String): List<Pasted> = FENCE.findAll(text).mapNotNull { m ->
+    val code = m.groupValues[1].trim()
+    val svg = code.startsWith("<svg", true) || (code.startsWith("<?xml", true) && "<svg" in code)
+    if (code.length < 200 || !(svg || code.startsWith("<!doctype html", true) || code.startsWith("<html", true))) return@mapNotNull null
+    val ext = if (svg) "svg" else "html"
+    val title = Regex("<title>([^<]{1,60})</title>", RegexOption.IGNORE_CASE).find(code)?.groupValues?.get(1)
+        ?.lowercase()?.replace(Regex("[^a-z0-9]+"), "-")?.trim('-')?.ifEmpty { null }
+    val name = Regex("[\\w-]+\\.$ext").find(text.substringBefore(m.value))?.value
+        ?: title?.let { "$it.$ext" } ?: if (svg) "drawing.svg" else "page.html"
+    Pasted(name, code, m.value)
+}.toList()
