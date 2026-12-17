@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.localrunner.sd.Sd
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -202,6 +203,7 @@ object Agent {
     fun stop() {
         stopped = true
         Llm.stop()
+        if (Tools.drawing) Sd.cancel()
     }
 
     fun newChat() {

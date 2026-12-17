@@ -11,4 +11,7 @@ object Sd {
     ): ByteArray?
 
     external fun lastError(): String
+
+    /** Stops a [generate] running on another thread; it then returns null. */
+    external fun cancel()
 }

@@ -37,6 +37,9 @@ fun parseToolCalls(raw: String): List<Call> =
     }.toList()
 
 object Tools {
+    /** True while a picture is being drawn, so Stop knows to cancel it (and never loads the picture engine for nothing). */
+    @Volatile var drawing = false
+
     private const val MAX = 6000  // ~1.5k tokens per tool result keeps the 9B model's context usable
     private const val UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36"
 
@@ -197,9 +200,13 @@ object Tools {
         val w = 512
         val p = App.painter ?: error("No picture maker is downloaded")
         val m = p.file
-        val rgb = Sd.generate(m.file.path, if (p.split) m.path(1) else "", if (p.split) m.path(2) else "", prompt, "", w, w, p.steps, 1.0f,
-            Random.nextLong(1, Int.MAX_VALUE.toLong()), App.threads)
-            ?: error(Sd.lastError())
+        drawing = true
+        val rgb = try {
+            Sd.generate(m.file.path, if (p.split) m.path(1) else "", if (p.split) m.path(2) else "", prompt, "", w, w, p.steps, 1.0f,
+                Random.nextLong(1, Int.MAX_VALUE.toLong()), App.threads)
+        } finally {
+            drawing = false
+        } ?: error(if (Sd.lastError() == "cancelled") "Stopped by the user." else Sd.lastError())
         val px = IntArray(w * w) { i ->
             (0xFF shl 24) or ((rgb[3 * i].toInt() and 0xFF) shl 16) or ((rgb[3 * i + 1].toInt() and 0xFF) shl 8) or (rgb[3 * i + 2].toInt() and 0xFF)
         }
