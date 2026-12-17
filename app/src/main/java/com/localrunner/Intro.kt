@@ -26,8 +26,8 @@ import kotlinx.coroutines.launch
 /** First-run walkthrough in plain words, ending with the one-time model download. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Intro(importModel: () -> Unit, done: () -> Unit) {
-    val pager = rememberPagerState { 4 }
+fun Intro(importModel: () -> Unit, startPage: Int = 0, done: () -> Unit) {
+    val pager = rememberPagerState(startPage) { 4 }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp)) {
         Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.End) {

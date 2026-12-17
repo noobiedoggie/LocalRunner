@@ -54,6 +54,12 @@ android {
 
 kotlin { jvmToolchain(17) }
 
+// UI screenshots, CI only: ./gradlew -Pscreens :app:recordPaparazziDebug
+if (providers.gradleProperty("screens").isPresent) {
+    apply(plugin = "app.cash.paparazzi")
+    android.sourceSets.getByName("test").java.srcDir("src/screens/kotlin")
+}
+
 dependencies {
     implementation(project(":sd"))
     implementation(platform("androidx.compose:compose-bom:2025.09.00"))

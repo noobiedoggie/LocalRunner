@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -50,8 +51,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun ChatScreen(openSettings: () -> Unit) {
-    val drawer = rememberDrawerState(DrawerValue.Closed)
+fun ChatScreen(drawerOpen: Boolean = false, openSettings: () -> Unit) {
+    val drawer = rememberDrawerState(if (drawerOpen) DrawerValue.Open else DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     ModalNavigationDrawer(
         drawerContent = { HistoryDrawer({ scope.launch { drawer.close() } }, openSettings) },
@@ -123,7 +124,8 @@ private fun day(t: Long): String {
 
 @Composable
 private fun ChatBody(openDrawer: () -> Unit, openSettings: () -> Unit) {
-    LaunchedEffect(Unit) { Agent.warmup() }
+    val preview = LocalInspectionMode.current
+    LaunchedEffect(Unit) { if (!preview) Agent.warmup() }
     val view = LocalView.current
     DisposableEffect(Agent.busy) {
         // keep the screen awake while the model works so the phone doesn't doze and slow it down
@@ -184,7 +186,8 @@ private fun greeting() = when (LocalTime.now().hour) {
 private fun Welcome(pick: (String) -> Unit, openSettings: () -> Unit) {
     val t = ticker()
     val hasModel = remember(t) { App.modelPath() != null }
-    LaunchedEffect(hasModel) { if (hasModel) Agent.warmup() }
+    val preview = LocalInspectionMode.current
+    LaunchedEffect(hasModel) { if (hasModel && !preview) Agent.warmup() }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
