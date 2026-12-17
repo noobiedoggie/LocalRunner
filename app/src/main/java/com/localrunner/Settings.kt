@@ -67,7 +67,7 @@ fun SettingsScreen(back: () -> Unit, open: (String) -> Unit, importModel: () -> 
                 if (App.imported != null) TextButton({ App.clearImport() }) { Text("Stop using it", color = Dim) }
             }
             ModelCard(App.IMG, "Picture maker", "Lets the AI draw images when you ask.", R.drawable.ic_palette)
-
+            Spacer(Modifier.height(10.dp))
             Panel {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

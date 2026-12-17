@@ -97,7 +97,7 @@ object App {
     )
     val BRAINS = listOf(
         Brain("qwen35-9b", "Qwen3.5 9B", "Fast and light. Works on most phones.", LLM, Qwen35),
-        Brain("qwen4-35b", "Qwen4 35B", "Smarter, needs 12 GB of RAM and 25 GB free.", LLM4, Qwen4),
+        Brain("qwen4-35b", "Qwen4 35B", "Smarter. For phones with 12 GB of RAM.", LLM4, Qwen4),
     )
     var brainId by mutableStateOf(BRAINS[0].id)
     val brain get() = BRAINS.find { it.id == brainId } ?: BRAINS[0]
