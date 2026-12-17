@@ -192,6 +192,7 @@ export function makeTools(env) {
 
     cancel() {
       env.cancelAsk?.();
+      env.invoke("paint_stop").catch(() => {});
     },
 
     /** Runs a call and returns what the model reads. Errors become text so the model can recover. */

@@ -26,6 +26,7 @@ struct Engine {
 struct AppState {
     engine: Mutex<Engine>,
     downloads: download::Downloads,
+    painting: Mutex<Option<Child>>,
 }
 
 #[cfg(windows)]
@@ -146,10 +147,8 @@ struct Ran {
     timed_out: bool,
 }
 
-/// Runs a command in PowerShell (Windows) or sh, with stdout and stderr together, killed after [timeout] seconds.
 /// Draws a picture with the bundled stable-diffusion.cpp CLI (resources/sd). [args] name the model files,
 /// prompt and size; the PNG goes to [out]. Returns its size in bytes, or the engine's last log lines.
-// shortcut: Stop in the chat doesn't kill a picture already being drawn; it finishes and is dropped.
 #[tauri::command]
 async fn paint(app: AppHandle, args: Vec<String>, out: String) -> Result<u64, String> {
     let exe = app.path().resource_dir().map_err(err)?.join("sd").join(if cfg!(windows) { "sd-cli.exe" } else { "sd-cli" });
@@ -158,13 +157,19 @@ async fn paint(app: AppHandle, args: Vec<String>, out: String) -> Result<u64, St
             std::fs::create_dir_all(d).map_err(err)?;
         }
         let mut cmd = Command::new(&exe);
-        cmd.args(&args).arg("-o").arg(&out).stdin(Stdio::null());
+        cmd.args(&args).arg("-o").arg(&out).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         hide(&mut cmd);
-        let o = cmd.output().map_err(|e| format!("The picture engine couldn't start: {e}"))?;
-        match std::fs::metadata(&out) {
-            Ok(m) if o.status.success() => Ok(m.len()),
+        let mut child = cmd.spawn().map_err(|e| format!("The picture engine couldn't start: {e}"))?;
+        let pipes = [read_all(child.stderr.take()), read_all(child.stdout.take())];
+        let slot = &app.state::<AppState>().painting;
+        // shortcut: a Stop in the instant before this line is missed and the picture finishes; fine for a button press.
+        *slot.lock().unwrap() = Some(child);
+        let status = wait_slot(slot);
+        let log = pipes.map(|t| t.join().unwrap_or_default()).join("\n");
+        match (status, std::fs::metadata(&out)) {
+            (None, _) => Err("Stopped by the user.".into()),
+            (Some(s), Ok(m)) if s.success() => Ok(m.len()),
             _ => {
-                let log = String::from_utf8_lossy(&o.stderr).into_owned() + &String::from_utf8_lossy(&o.stdout);
                 let tail: Vec<&str> = log.lines().filter(|l| !l.trim().is_empty() && !l.contains('|')).collect();
                 Err(tail[tail.len().saturating_sub(6)..].join("\n"))
             }
@@ -172,6 +177,47 @@ async fn paint(app: AppHandle, args: Vec<String>, out: String) -> Result<u64, St
     }).await.map_err(err)?
 }
 
+fn read_all<R: Read + Send + 'static>(r: Option<R>) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut b = Vec::new();
+        if let Some(mut r) = r {
+            let _ = r.read_to_end(&mut b);
+        }
+        String::from_utf8_lossy(&b).into_owned()
+    })
+}
+
+/// Waits for the process in [slot] to end; None if [paint_stop] took it out first.
+fn wait_slot(slot: &Mutex<Option<Child>>) -> Option<std::process::ExitStatus> {
+    loop {
+        {
+            let mut g = slot.lock().unwrap();
+            match g.as_mut()?.try_wait() {
+                Ok(None) => {}
+                r => {
+                    g.take();
+                    return r.ok().flatten();
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// Stop in the chat: kills a picture being drawn.
+#[tauri::command]
+fn paint_stop(state: State<AppState>) {
+    kill(&state.painting);
+}
+
+fn kill(slot: &Mutex<Option<Child>>) {
+    if let Some(mut c) = slot.lock().unwrap().take() {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+}
+
+/// Runs a command in PowerShell (Windows) or sh, with stdout and stderr together, killed after [timeout] seconds.
 #[tauri::command]
 async fn run_command(command: String, cwd: Option<String>, timeout: Option<u64>) -> Result<Ran, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -332,15 +378,39 @@ fn main() {
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             sys_info, engine_start, engine_status, download, download_stop, downloads, run_command,
-            read_file, write_file, delete_file, list_dir, file_sizes, http, skills, open, paint
+            read_file, write_file, delete_file, list_dir, file_sizes, http, skills, open, paint, paint_stop
         ])
         .build(tauri::generate_context!())
         .expect("error while starting LocalRunner");
     app.run(|app, ev| {
         if let RunEvent::Exit = ev {
-            if let Some(mut c) = app.state::<AppState>().engine.lock().unwrap().child.take() {
+            let st = app.state::<AppState>();
+            if let Some(mut c) = st.engine.lock().unwrap().child.take() {
                 let _ = c.kill();
             }
+            kill(&st.painting);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_ends_the_wait() {
+        let slot = Arc::new(Mutex::new(Some(Command::new("sleep").arg("30").spawn().unwrap())));
+        let s2 = slot.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            kill(&s2);
+        });
+        let t = Instant::now();
+        assert!(wait_slot(&slot).is_none());
+        assert!(t.elapsed() < Duration::from_secs(5));
+
+        *slot.lock().unwrap() = Some(Command::new("true").spawn().unwrap());
+        assert!(wait_slot(&slot).unwrap().success());
+        assert!(slot.lock().unwrap().is_none());
+    }
 }
