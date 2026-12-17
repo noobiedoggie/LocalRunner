@@ -396,7 +396,7 @@ object Agent {
     }
 }
 
-const val EXPAND = "\n\n(First rewrite my request as a detailed, precise prompt for yourself inside <prompt></prompt>: " +
+const val EXPAND = "\n\n(Before anything else, even before a tool call, rewrite my request as a detailed, precise prompt for yourself inside <prompt></prompt>: " +
     "the goal, who it is for, the assumptions you make, every requirement and constraint, the steps, " +
     "the exact output format, and the checks that prove the result is right. Then follow that prompt.)"
 
