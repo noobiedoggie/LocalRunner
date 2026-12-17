@@ -1,12 +1,13 @@
 # LocalRunner
 
-Android app that runs **Qwen3.5-9B** fully on the phone, with 62 skills that load only when needed, on-demand image generation, web tools and MCP connectors.
+Android app that runs **Qwen3.5-9B** or **Qwen4-35B-A3B** fully on the phone, with 62 skills that load only when needed, on-demand image generation, web tools and MCP connectors.
 
 ## Install
 Download `LocalRunner.apk` from the [latest release](../../releases/tag/latest) (built by GitHub Actions on every push). Requires an arm64 phone with Android 10+ and ideally 12 GB RAM.
 
 On first start open Settings and download:
 - **Qwen3.5-9B · Q4_0** (5.4 GB), or import any `.gguf` you already have.
+- **Qwen4-35B-A3B · 2-bit** (23 GB, two parts), optional, for 12 GB RAM phones. Only 3B of its 35B weights work per word, so it writes about as fast as the 9B. Part 2 is the n-gram lookup table, read row by row from storage, so it needs storage but little RAM. Pick it with "Use".
 - **SDXS 512 · Image** (0.7 GB), optional; only loaded when the model calls `generate_image`.
 
 ## How it works
@@ -14,6 +15,7 @@ On first start open Settings and download:
 - Skills live in `app/src/main/assets/skills/*.md`. Only their names are in the prompt, and each message gets the skills its words match as a hint; the model calls `load_skill` to read a full playbook.
 - Tools: `load_skill`, `web_search`, `web_fetch`, `run_js` (sandboxed WebView), `generate_image` (stable-diffusion.cpp, 1 step), `create_file` / `make_zip` (files the AI makes show as cards with Open, Save to Downloads and Share; web pages, games and SVG drawings run inside the app), `mcp_tools` / `mcp_call` (Streamable HTTP MCP servers, with optional token).
 - Connectors: tap one and sign in on the service's own page (MCP OAuth: discovery, dynamic client registration, PKCE, `localhost` redirect). Services without self-registration (GitHub) take a token; Zapier and Composio take your personal MCP link. Any other MCP server can be added by URL.
+- Short task messages ("code me a snake game") get an extra line asking the model to first write itself a detailed prompt (goal, requirements, steps, output format, checks) in `<prompt>` tags; the app shows it as a foldable "Detailed prompt". Switch off in Settings.
 - Chats are saved on the phone (drawer on the left). Reopening one replays its latest turns into the model when you write again.
 
 ## Signing

@@ -11,8 +11,27 @@ class AgentTest {
     fun promptMatchesOfficialTemplate() {
         val tool = "{\"type\": \"function\", \"function\": {\"name\": \"web_search\", \"description\": \"Search the web.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\", \"description\": \"q\"}}, \"required\": [\"query\"]}}}"
         val generated = "<tool_call>\n<function=web_search>\n<parameter=query>\nx\n</parameter>\n</function>\n</tool_call>"
-        val ours = systemPrompt(listOf(tool), "Be brief.") + userTurn("Hi", false) + generated + END + toolTurn(listOf("R1", "R2"), false)
+        val ours = Qwen35.system(listOf(tool), "Be brief.") + Qwen35.user("Hi", false) + generated + END + Qwen35.tools(listOf("R1", "R2"), false)
         assertEquals("<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"web_search\", \"description\": \"Search the web.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\", \"description\": \"q\"}}, \"required\": [\"query\"]}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>\n\nBe brief.<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n<tool_call>\n<function=web_search>\n<parameter=query>\nx\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nR1\n</tool_response>\n<tool_response>\nR2\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n", ours)
+    }
+
+    /** Rendered from Qwen4-35B-A3B's chat_template.jinja (enable_thinking=false), except the effort line, which we keep fixed. */
+    @Test
+    fun qwen4PromptMatchesOfficialTemplate() {
+        val tool = "{\"type\": \"function\", \"function\": {\"name\": \"web_search\", \"description\": \"Search the web.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\", \"description\": \"q\"}}, \"required\": [\"query\"]}}}"
+        val generated = "<tool_call>\n<function=web_search>\n<parameter=query>\nx\n</parameter>\n</function>\n</tool_call>"
+        val ours = Qwen4.system(listOf(tool), "Be brief.") + Qwen4.user("Hi", false) + generated + END + Qwen4.tools(listOf("R1", "R2"), false)
+        assertEquals("<|im_start|>system\nReasoning effort is set to off.\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"web_search\", \"description\": \"Search the web.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\", \"description\": \"q\"}}, \"required\": [\"query\"]}}}\n</tools>\n\nIf you choose to call a function, use exactly this format:\n<tool_call>\n<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>system\nBe brief.<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=web_search>\n<parameter=query>\nx\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\nR1\n<|im_end|>\n<|im_start|>tool\nR2\n<|im_end|>\n<|im_start|>assistant\n<think></think>".replace("set to off", "set to ${Qwen4.EFFORT}"), ours)
+    }
+
+    @Test
+    fun expandsOnlyShortTasks() {
+        assertTrue(wantsExpansion("code me a snake game", false))
+        assertTrue(wantsExpansion("Make a workout plan", false))
+        assertTrue(wantsExpansion("snake game", true))
+        assertTrue(!wantsExpansion("hi", false))
+        assertTrue(!wantsExpansion("What is the capital of France?", false))
+        assertTrue(!wantsExpansion("write " + "word ".repeat(40), false))
     }
 
     @Test

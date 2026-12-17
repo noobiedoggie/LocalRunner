@@ -36,6 +36,7 @@ class ScreensTest {
         History.chats.clear()
         Agent.msgs.clear()
         Agent.chatId = null
+        App.brainId = App.BRAINS[0].id
         models(true)
     }
 
@@ -111,6 +112,7 @@ class ScreensTest {
         val zip = File(dir, "snake-game.zip").apply { writeText("z".repeat(4000)) }
         Agent.msgs += Msg("user", "code me a snake game")
         Agent.msgs += Msg("assistant").apply {
+            plan = "Goal: a complete Snake game that runs in the phone's browser."
             steps += Step("load_skill", "Used the Coding skill")
             steps += Step("create_file", "Created snake.html")
         }
@@ -134,6 +136,17 @@ class ScreensTest {
 
     @Test
     fun settings() = shot("settings") { SettingsScreen({}, {}, {}) }
+
+    @Test
+    fun settingsBothAis() {
+        (1..2).forEach { File(App.LLM4.file.parentFile, "Qwen4-35B-A3B-UD-IQ2_XXS-0000$it-of-00002.gguf").createNewFile() }
+        App.brainId = App.BRAINS[1].id
+        try {
+            shot("settings_both_ais") { SettingsScreen({}, {}, {}) }
+        } finally {
+            App.LLM4.remove()
+        }
+    }
 
     @Test
     fun connectors() {

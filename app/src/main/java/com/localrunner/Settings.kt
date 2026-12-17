@@ -50,7 +50,16 @@ fun SettingsScreen(back: () -> Unit, open: (String) -> Unit, importModel: () -> 
         Header("Settings", back)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             SectionTitle("AI")
-            ModelCard(App.LLM, "Qwen3.5 9B", "The brain of the app. Runs fully on your phone.", R.drawable.ic_cpu)
+            App.BRAINS.forEach { b ->
+                ModelCard(b.file, b.name, b.about, R.drawable.ic_cpu) {
+                    if (b == App.brain) Text("In use", color = Muted, fontSize = 13.sp)
+                    else Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton({ b.file.remove() }) { Text("Remove", color = Dim) }
+                        SecondaryButton("Use") { App.brainId = b.id; App.save() }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(importModel) {
                     Text(if (App.imported != null) "Using your own model file ✓" else "Use my own model file (.gguf)", color = Muted)
@@ -58,6 +67,18 @@ fun SettingsScreen(back: () -> Unit, open: (String) -> Unit, importModel: () -> 
                 if (App.imported != null) TextButton({ App.clearImport() }) { Text("Stop using it", color = Dim) }
             }
             ModelCard(App.IMG, "Picture maker", "Lets the AI draw images when you ask.", R.drawable.ic_palette)
+
+            Panel {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Expand short requests", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("For a short task, the AI first writes itself a detailed prompt, then follows it.", color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Switch(App.expand, { App.expand = it; App.save() },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = Color.White))
+                }
+            }
 
             SectionTitle("Memory")
             Panel {

@@ -117,7 +117,7 @@ private fun Setup(importModel: () -> Unit) {
 
 /** Download card with live progress, shared by the intro and settings. */
 @Composable
-fun ModelCard(m: ModelFile, title: String, about: String, icon: Int) {
+fun ModelCard(m: ModelFile, title: String, about: String, icon: Int, whenReady: @Composable () -> Unit = { Ico(R.drawable.ic_check, 22.dp) }) {
     val t = ticker()
     val p = remember(t) { m.progress() }
     val ready = remember(t) { m.ready }
@@ -139,7 +139,7 @@ fun ModelCard(m: ModelFile, title: String, about: String, icon: Int) {
             Spacer(Modifier.width(10.dp))
             when {
                 p != null -> {}
-                ready -> Ico(R.drawable.ic_check, 22.dp)
+                ready -> whenReady()
                 else -> SecondaryButton("Get", icon = R.drawable.ic_download) { m.download() }
             }
         }

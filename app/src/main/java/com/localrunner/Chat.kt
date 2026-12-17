@@ -136,7 +136,7 @@ private fun ChatBody(openDrawer: () -> Unit, openSettings: () -> Unit) {
                 Text("LocalRunner", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 val st = Agent.status
                 Text(
-                    if (st.isEmpty()) "Qwen3.5 9B · on this phone" else st + Agent.percent?.let { " $it%" }.orEmpty(),
+                    if (st.isEmpty()) "${App.brain.name} · on this phone" else st + Agent.percent?.let { " $it%" }.orEmpty(),
                     color = if (st.isEmpty()) Dim else Muted,
                     fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -197,7 +197,7 @@ private fun Welcome(pick: (String) -> Unit, openSettings: () -> Unit) {
         Text("How can I help you today?", color = Muted, fontSize = 17.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(32.dp))
         if (!hasModel) {
-            ModelCard(App.LLM, "Get the AI first", "LocalRunner needs its AI to chat. One-time download,", R.drawable.ic_cpu)
+            ModelCard(App.brain.file, "Get the AI first", "LocalRunner needs its AI to chat. One-time download,", R.drawable.ic_cpu)
             TextButton(openSettings) { Text("More options in Settings", color = Muted) }
         } else {
             val shown = SUGGESTIONS.filter { it.icon != R.drawable.ic_image || App.IMG.ready }.take(4)
@@ -243,10 +243,15 @@ private fun Message(m: Msg, last: Boolean, endOfTurn: Boolean) {
         else -> {
             val working = last && Agent.busy
             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).animateContentSize()) {
-                if (m.thought.isNotEmpty()) Thought(m, live = working && m.text.isEmpty())
+                if (m.thought.isNotEmpty()) (working && m.text.isEmpty() && m.plan.isEmpty()).let {
+                    Fold(R.drawable.ic_lightbulb, if (it) "Thinking…" else "Thought process", m.thought, it)
+                }
+                if (m.plan.isNotEmpty()) (working && m.planning).let {
+                    Fold(R.drawable.ic_file_text, if (it) "Writing a detailed prompt…" else "Detailed prompt", m.plan, it)
+                }
                 m.steps.forEachIndexed { i, s -> StepRow(s, spinning = working && i == m.steps.lastIndex) }
                 if (m.text.isNotEmpty()) SelectionContainer { Markdown(m.text) }
-                else if (working && m.thought.isEmpty() && m.steps.isEmpty() && Agent.writing.isEmpty()) Typing(statusLine())
+                else if (working && m.thought.isEmpty() && m.plan.isEmpty() && m.steps.isEmpty() && Agent.writing.isEmpty()) Typing(statusLine())
                 if (working && Agent.writing.isNotEmpty()) StepRow(Step("create_file", Agent.writing), spinning = true)
                 if (m.text.isNotEmpty() && endOfTurn && !working) CopyButton(m.text)
             }
@@ -255,23 +260,23 @@ private fun Message(m: Msg, last: Boolean, endOfTurn: Boolean) {
 }
 
 @Composable
-private fun Thought(m: Msg, live: Boolean) {
+private fun Fold(icon: Int, label: String, body: String, live: Boolean) {
     var open by remember { mutableStateOf(false) }
     Column(Modifier.padding(bottom = 6.dp)) {
         Row(
             Modifier.clip(RoundedCornerShape(10.dp)).clickable { open = !open }.padding(vertical = 6.dp, horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Ico(R.drawable.ic_lightbulb, 16.dp, Muted)
+            Ico(icon, 16.dp, Muted)
             Spacer(Modifier.width(8.dp))
-            Text(if (live) "Thinking…" else "Thought process", color = Muted, fontSize = 14.sp)
+            Text(label, color = Muted, fontSize = 14.sp)
             Spacer(Modifier.width(4.dp))
             Ico(if (open) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right, 16.dp, Muted)
         }
         if (open || live) Row(Modifier.height(IntrinsicSize.Min).padding(start = 8.dp, top = 4.dp, bottom = 4.dp)) {
             Box(Modifier.width(2.dp).fillMaxHeight().background(Line))
             Text(
-                if (open) m.thought else m.thought.takeLast(300), color = Dim, fontSize = 14.sp, lineHeight = 20.sp,
+                if (open) body else body.takeLast(300), color = Dim, fontSize = 14.sp, lineHeight = 20.sp,
                 modifier = Modifier.padding(start = 12.dp),
             )
         }

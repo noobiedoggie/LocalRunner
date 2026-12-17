@@ -27,33 +27,66 @@ class Msg(val role: String, text: String = "", val path: String? = null) {
     val id = ids.incrementAndGet()
     var text by mutableStateOf(text)
     var thought by mutableStateOf("")
+    var plan by mutableStateOf("")  // the detailed prompt the model wrote itself for a short request
+    var planning by mutableStateOf(false)
     val steps = mutableStateListOf<Step>()
 }
 
 private val ids = AtomicLong()
 
 const val END = "<|im_end|>\n"
-const val NO_THINK = "<think>\n\n</think>\n\n"
 
-/** Qwen3.5 chat template, rendered by hand so the conversation can be fed to the model append-only. */
-fun systemPrompt(tools: List<String>, instructions: String) = buildString {
-    append("<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>")
-    tools.forEach { append('\n').append(it) }
-    append("\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n")
-    append("<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n")
-    append("<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n")
-    append("<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n")
-    append("- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n")
-    append("- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>")
-    append("\n\n").append(instructions.trim()).append(END)
+/** How a model family writes a chat. Rendered by hand (and unit-tested against the official templates)
+ *  so the conversation can be fed to the model append-only. */
+interface Format {
+    fun system(tools: List<String>, instructions: String): String
+    /** Start of an answer: thinking left open, or skipped. */
+    fun open(think: Boolean): String
+    fun tools(results: List<String>, think: Boolean): String
+    fun user(text: String, think: Boolean) = "<|im_start|>user\n$text$END<|im_start|>assistant\n" + open(think)
+    /** A finished turn of a saved chat, replayed when it is reopened. */
+    fun past(user: String, answer: String) = "<|im_start|>user\n$user$END<|im_start|>assistant\n${open(false)}$answer$END"
 }
 
-fun userTurn(text: String, think: Boolean) =
-    "<|im_start|>user\n$text$END<|im_start|>assistant\n" + if (think) "<think>\n" else NO_THINK
+object Qwen35 : Format {
+    override fun system(tools: List<String>, instructions: String) = buildString {
+        append("<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>")
+        tools.forEach { append('\n').append(it) }
+        append("\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n")
+        append("<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n")
+        append("<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n")
+        append("<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n")
+        append("- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n")
+        append("- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>")
+        append("\n\n").append(instructions.trim()).append(END)
+    }
 
-fun toolTurn(results: List<String>, think: Boolean) =
-    "<|im_start|>user" + results.joinToString("") { "\n<tool_response>\n$it\n</tool_response>" } + END +
-        "<|im_start|>assistant\n" + if (think) "<think>\n" else NO_THINK
+    override fun open(think: Boolean) = if (think) "<think>\n" else "<think>\n\n</think>\n\n"
+
+    override fun tools(results: List<String>, think: Boolean) =
+        "<|im_start|>user" + results.joinToString("") { "\n<tool_response>\n$it\n</tool_response>" } + END +
+            "<|im_start|>assistant\n" + open(think)
+}
+
+/** Qwen4: tool results are their own "tool" messages and the think tags have no line breaks. */
+object Qwen4 : Format {
+    // effort stays fixed so the cached system prompt is reused whether "Think deeper" is on or off
+    override fun system(tools: List<String>, instructions: String) = buildString {
+        append("<|im_start|>system\nReasoning effort is set to $EFFORT.\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\n")
+        append("You are provided with function signatures within <tools></tools> XML tags:\n<tools>\n")
+        tools.forEach { append(it).append('\n') }
+        append("</tools>\n\nIf you choose to call a function, use exactly this format:\n")
+        append("<tool_call>\n<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n</tool_call>")
+        append(END).append("<|im_start|>system\n").append(instructions.trim()).append(END)
+    }
+
+    override fun open(think: Boolean) = if (think) "<think>" else "<think></think>"
+
+    override fun tools(results: List<String>, think: Boolean) =
+        results.joinToString("") { "<|im_start|>tool\n$it\n$END" } + "<|im_start|>assistant\n" + open(think)
+
+    const val EFFORT = "high"
+}
 
 object Agent {
     val msgs = mutableStateListOf<Msg>()
@@ -92,6 +125,7 @@ object Agent {
     }
 
     private val ready = Mutex()
+    private val fmt get() = App.brain.format
 
     /** Load the model and system prompt as soon as the chat opens, so the first reply starts fast. */
     fun warmup() {
@@ -113,7 +147,9 @@ object Agent {
                     withContext(llm) { reading { turns.forEach { feed(it) } } }
                 }
                 val hint = Skills.match(text).joinToString { it.name }
-                var chunk = userTurn(text.trim() + if (hint.isEmpty()) "" else "\n\n(Matching skills: $hint)", App.think)
+                val ask = text.trim() + (if (hint.isEmpty()) "" else "\n\n(Matching skills: $hint)") +
+                    if (App.expand && wantsExpansion(text, hint.isNotEmpty())) EXPAND else ""
+                var chunk = fmt.user(ask, App.think)
                 for (step in 0 until 12) {
                     val m = Msg("assistant").also { msgs += it }
                     status = ""
@@ -131,7 +167,7 @@ object Agent {
                         Tools.run(c) { out -> scope.launch { msgs += out } }
                     }
                     if (stopped) break
-                    chunk = toolTurn(results, App.think)
+                    chunk = fmt.tools(results, App.think)
                 }
                 status = ""
             } catch (e: Exception) {
@@ -197,7 +233,7 @@ object Agent {
         var user: String? = null
         val answer = StringBuilder()
         fun flush() {
-            user?.let { out += "<|im_start|>user\n$it$END<|im_start|>assistant\n$NO_THINK${answer.toString().trim()}$END" }
+            user?.let { out += fmt.past(it, answer.toString().trim()) }
             answer.clear()
         }
         for (m in list) when (m.role) {
@@ -258,7 +294,7 @@ object Agent {
             loadedKey = key
             baseKey = null
         }
-        val sys = systemPrompt(Tools.schemas().map { it.toString() }, instructions()).removeSuffix(END)
+        val sys = fmt.system(Tools.schemas().map { it.toString() }, instructions()).removeSuffix(END)
         val bKey = Integer.toHexString((key + sys).hashCode()) + sys.length
         if (bKey != baseKey) {
             status = "Getting ready…"
@@ -342,7 +378,12 @@ object Agent {
         val done = raw.contains("</think>")
         m.thought = if (think) raw.substringBefore("</think>").trim() else ""
         val answer = if (!think) raw else if (done) raw.substringAfter("</think>") else ""
-        m.text = answer.replace(Regex("<tool_call>[\\s\\S]*?(</tool_call>|$)"), "").trim()
+        val plan = Regex("<prompt>([\\s\\S]*?)(</prompt>|$)").find(answer)
+        if (plan != null) {
+            m.plan = plan.groupValues[1].trim()
+            m.planning = plan.groupValues[2].isEmpty()
+        }
+        m.text = answer.replace(Regex("<prompt>[\\s\\S]*?(</prompt>|$)|<tool_call>[\\s\\S]*?(</tool_call>|$)"), "").trim()
         writing = raw.substringAfterLast("<tool_call>", "")
             .takeIf { "</tool_call>" !in it && "<function=create_file>" in it }
             ?.let { call ->
@@ -353,4 +394,21 @@ object Agent {
         if (think && !done) status = "Thinking…"
         else if (status == "Thinking…") status = ""
     }
+}
+
+const val EXPAND = "\n\n(First rewrite my request as a detailed, precise prompt for yourself inside <prompt></prompt>: " +
+    "the goal, who it is for, the assumptions you make, every requirement and constraint, the steps, " +
+    "the exact output format, and the checks that prove the result is right. Then follow that prompt.)"
+
+private val TASK = Regex(
+    "^(please |can you |could you |i want |i need |help me |let's )?(make|build|create|write|code|design|draft|plan|generate|" +
+        "explain|teach|compare|analy[sz]e|summari[sz]e|translate|fix|debug|improve|optimi[sz]e|research|find|list|give|" +
+        "draw|compose|prepare|organi[sz]e|review|rewrite|edit)\\b",
+    RegexOption.IGNORE_CASE,
+)
+
+/** A short message that asks for real work (a skill matched, or it starts with a task verb) gets a detailed prompt first. */
+fun wantsExpansion(text: String, skill: Boolean): Boolean {
+    val words = text.trim().split(Regex("\\s+")).size
+    return words in 2..30 && (skill || TASK.containsMatchIn(text.trim()))
 }
