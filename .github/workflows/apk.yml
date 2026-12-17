@@ -51,7 +51,7 @@ jobs:
       - name: Report errors
         if: failure()
         run: |
-          msg=$(grep -E "error:|^e: |FAILED|What went wrong|Could not|expected:|AssertionError|> " build.log | head -60 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')
+          msg=$( (grep -E "^e: |error:|expected:|AssertionError|FAILED" build.log; grep -A8 "What went wrong" build.log) | head -80 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')
           echo "::error title=Build failed::$msg"
 
       - run: cp app/build/outputs/apk/release/app-release.apk LocalRunner.apk

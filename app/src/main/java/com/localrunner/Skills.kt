@@ -4,7 +4,7 @@ import android.content.Context
 
 class Skill(val name: String, val description: String, val triggers: List<String>, val body: String)
 
-/** Skills live in assets/skills/*.md. Only name + description go in the system prompt; the body is
+/** Skills live in assets/skills, one .md file each. Only name + description go in the system prompt; the body is
  *  returned by the load_skill tool when the model asks for it. */
 object Skills {
     lateinit var all: List<Skill>
