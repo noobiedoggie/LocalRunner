@@ -180,7 +180,7 @@ export function makeTools(env) {
         case "read_file": return "Read " + short(a.path);
         case "write_file": return "Wrote " + short(a.path);
         case "create_file": return "Created " + short(a.name);
-        case "generate_image": return "Drew " + short(a.prompt, 60);
+        case "generate_image": return "Drew " + short(a.prompt, 60).replace(/^[A-Z](?![A-Z])/, (c) => c.toLowerCase());
         case "open": return "Opened " + short(a.target);
         case "web_search": return `Searched the web for “${short(a.query)}”`;
         case "web_fetch": return "Read " + short(a.url);
