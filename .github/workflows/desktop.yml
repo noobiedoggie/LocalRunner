@@ -1,0 +1,73 @@
+name: Desktop
+
+on:
+  push:
+    paths: [desktop/**, app/src/main/assets/skills/**, .github/workflows/desktop.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LLAMA_TAG: b13413
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      # The AI engine: llama.cpp's own Windows build. CPU first, then the Vulkan backend on top so any GPU is used.
+      - name: llama.cpp engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for kind in cpu vulkan; do
+            url=$(gh api "repos/ggml-org/llama.cpp/releases/tags/$LLAMA_TAG" \
+              --jq ".assets[] | select(.name | endswith(\"bin-win-$kind-x64.zip\")) | .browser_download_url" | head -1)
+            test -n "$url" || { echo "::error::no win-$kind-x64 zip in llama.cpp $LLAMA_TAG"; exit 1; }
+            curl -fsSL --retry 4 -o "$RUNNER_TEMP/$kind.zip" "$url"
+            7z x -y -o"desktop/llama" "$RUNNER_TEMP/$kind.zip" > /dev/null
+          done
+          test -f desktop/llama/llama-server.exe
+          ls desktop/llama
+
+      - name: Build installer
+        working-directory: desktop
+        run: |
+          npm ci
+          npx tauri build 2>&1 | tee build.log
+          exit ${PIPESTATUS[0]}
+
+      - name: Report errors
+        if: failure()
+        run: |
+          msg=$( (grep -E "error(\[|:)|warning: unused" desktop/build.log) | head -60 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')
+          echo "::error title=Build failed::$msg"
+
+      - run: cp desktop/src-tauri/target/release/bundle/nsis/*-setup.exe LocalRunner-Setup.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LocalRunner-Setup
+          path: LocalRunner-Setup.exe
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete desktop --yes --cleanup-tag || true
+          gh release create desktop LocalRunner-Setup.exe --title "LocalRunner for Windows" --notes "Build ${GITHUB_SHA::7}" --prerelease --target "$GITHUB_SHA"

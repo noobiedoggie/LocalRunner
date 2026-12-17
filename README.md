@@ -19,6 +19,16 @@ On first start open Settings and download:
 - Short task messages ("code me a snake game") get an extra line asking the model to first write itself a detailed prompt (goal, requirements, steps, output format, checks) in `<prompt>` tags; the app shows it as a foldable "Detailed prompt". Switch off in Settings.
 - Chats are saved on the phone (drawer on the left). Reopening one replays its latest turns into the model when you write again.
 
+## Windows app
+Download `LocalRunner-Setup.exe` from the [desktop release](../../releases/tag/desktop) and run it (no admin needed). It is not code-signed, so Windows may show "Windows protected your PC": click **More info → Run anyway**.
+
+On first start pick an AI; it downloads over 6 connections and resumes if interrupted:
+- **Qwen4 35B** (36 GB, 4-bit) for PCs with 32 GB RAM or more.
+- **Qwen4 35B compact** (23 GB, 2-bit) for 16 GB RAM.
+- **Qwen3.5 9B** (5.7 GB) for anything else.
+
+The engine is llama.cpp's `llama-server` (CPU, plus Vulkan for any GPU), started by the app on `127.0.0.1` with a random key; `--fit` spreads the model between GPU and RAM. The AI can use the PC: run PowerShell commands, list, read and write files, create files (saved to `Documents\LocalRunner`), open files and links, search and read the web, and use MCP connectors. Commands, file writes and opening programs ask first (Run / Don't / Allow everything in this chat); turn that off in Settings → Safety. Skills are the same files as the phone's. Source: `desktop/` (Tauri 2), built by `.github/workflows/desktop.yml`.
+
 ## Signing
 Without secrets, CI generates one key and keeps it in the Actions cache (`lr-signing-key-v1`), so each new APK installs over the previous one and the downloaded models stay. That cache is per branch and is dropped after 7 days without a build; for a key you control, add repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
 
