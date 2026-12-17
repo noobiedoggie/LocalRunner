@@ -129,8 +129,9 @@ fun ModelCard(m: ModelFile, title: String, about: String, icon: Int, whenReady: 
                 Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     when {
-                        p != null -> "Downloading… ${(p * 100).toInt()}%"
+                        p != null -> "Downloading… ${(p * 100).toInt()}%" + m.detail().let { if (it.isEmpty()) "" else " · $it" }
                         ready -> "Ready"
+                        m.error != null -> "Download stopped. Check the connection and free space, then tap Get to continue."
                         else -> "$about ${m.gb}"
                     },
                     color = Muted, fontSize = 13.sp, lineHeight = 18.sp,

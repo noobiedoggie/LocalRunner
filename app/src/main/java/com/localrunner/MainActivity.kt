@@ -1,6 +1,9 @@
 package com.localrunner
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -20,10 +23,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 class MainActivity : ComponentActivity() {
+    private val notify = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.BLACK), SystemBarStyle.dark(android.graphics.Color.BLACK))
         App.init(this)
+        // the download progress notification needs this on Android 13+; asked when a download starts
+        App.askNotify = {
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                notify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        // a download stopped by a restart or a kill continues where it was
+        if (App.prefs.all.keys.any { it.startsWith(DownloadService.QUEUE) }) startForegroundService(Intent(this, DownloadService::class.java))
         setContent {
             LocalRunnerTheme { Surface(Modifier.fillMaxSize(), color = Color.Black) { Root() } }
         }

@@ -1,6 +1,5 @@
 package com.localrunner
 
-import android.app.DownloadManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
@@ -23,55 +22,50 @@ class ModelFile(val label: String, val gb: String, private val parts: List<Pair<
     constructor(label: String, url: String, name: String, gb: String) : this(label, gb, listOf(url to name))
 
     private fun f(name: String) = File(App.ctx.getExternalFilesDir("models"), name)
-    private fun key(name: String) = "dl_$name"
+    private fun key(name: String) = DownloadService.QUEUE + name
     private fun done(name: String) = f(name).exists() && !App.prefs.contains(key(name))
-    private val dm get() = App.ctx.getSystemService(DownloadManager::class.java)
 
     val file get() = f(parts[0].second)
     val ready get() = parts.all { done(it.second) }
+    val error get() = parts.firstNotNullOfOrNull { Downloads.failed[it.second] }
 
-    fun download() = parts.filterNot { done(it.second) }.forEach { (url, name) ->
-        f(name).delete()
-        val id = dm.enqueue(
-            DownloadManager.Request(Uri.parse(url))
-                .setTitle(if (parts.size > 1) "$label · part ${parts.indexOfFirst { it.second == name } + 1} of ${parts.size}" else label)
-                .setDestinationInExternalFilesDir(App.ctx, "models", name)
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-        )
-        App.prefs.edit { putLong(key(name), id) }
+    fun download() {
+        parts.filterNot { done(it.second) }.forEach { (url, name) ->
+            Downloads.failed.remove(name)
+            App.prefs.edit { putString(key(name), url) }
+        }
+        App.askNotify()
+        App.ctx.startForegroundService(android.content.Intent(App.ctx, DownloadService::class.java))
     }
 
     fun remove() = parts.forEach { (_, name) ->
-        App.prefs.getLong(key(name), -1).let { if (it >= 0) dm.remove(it) }
         App.prefs.edit { remove(key(name)) }
-        f(name).delete()
+        Downloads.running[name]?.stop = true
+        Downloads.failed.remove(name)
+        listOf("", ".part", ".map").forEach { File(f(name).path + it).delete() }
     }
 
-    /** 0..1 over all parts while any part downloads, null when idle. Clears each part's marker once it finished. */
+    /** 0..1 over all parts while any part is queued or downloading, null when idle. */
     fun progress(): Float? {
         var busy = false
         var got = 0L
         var total = 0L
         for ((_, name) in parts) {
-            val id = App.prefs.getLong(key(name), -1)
-            if (id < 0) {
-                if (f(name).exists()) f(name).length().let { got += it; total += it }
-                continue
-            }
-            dm.query(DownloadManager.Query().setFilterById(id)).use { c ->
-                if (!c.moveToFirst()) { App.prefs.edit { remove(key(name)) }; return@use }
-                val status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                if (status == DownloadManager.STATUS_SUCCESSFUL || status == DownloadManager.STATUS_FAILED) {
-                    if (status == DownloadManager.STATUS_FAILED) f(name).delete()
-                    App.prefs.edit { remove(key(name)) }
-                    return@use
-                }
-                busy = true
-                got += c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)).coerceAtLeast(0)
-                total += c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)).coerceAtLeast(0)
+            val d = Downloads.running[name]
+            when {
+                d != null -> { busy = true; got += d.got.get(); total += d.total }
+                done(name) -> f(name).length().let { got += it; total += it }
+                App.prefs.contains(key(name)) && !Downloads.failed.containsKey(name) -> { busy = true; total += App.prefs.getLong("size_$name", 0) }
             }
         }
         return if (!busy) null else if (total > 0) got.toFloat() / total else 0f
+    }
+
+    /** "23 MB/s · 4 min left" while downloading. */
+    fun detail(): String {
+        val p = progress() ?: return ""
+        val total = parts.sumOf { (_, n) -> Downloads.running[n]?.total?.takeIf { it > 0 } ?: App.prefs.getLong("size_$n", 0) }
+        return if (Downloads.speed <= 0 || total <= 0) "" else "${rate(Downloads.speed)} · ${eta(((1 - p) * total).toLong(), Downloads.speed)}"
     }
 }
 
@@ -118,10 +112,18 @@ object App {
     val threads by lazy { perfCores() }
     private var importedFd: ParcelFileDescriptor? = null
 
+    var askNotify: () -> Unit = {}
+
     fun init(c: Context) {
         if (::ctx.isInitialized) return
         ctx = c.applicationContext
         prefs = ctx.getSharedPreferences("lr", Context.MODE_PRIVATE)
+        // a download started by the old system downloader: drop it, Get starts it again with the faster one
+        prefs.all.keys.filter { it.startsWith("dl_") }.forEach { k ->
+            runCatching { ctx.getSystemService(android.app.DownloadManager::class.java).remove(prefs.getLong(k, -1)) }
+            File(ctx.getExternalFilesDir("models"), k.removePrefix("dl_")).delete()
+            prefs.edit { remove(k) }
+        }
         introDone = prefs.getBoolean("intro", false)
         nCtx = prefs.getInt("ctx", 8192)
         think = prefs.getBoolean("think", false)
