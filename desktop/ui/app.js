@@ -109,7 +109,7 @@ function md(text) {
   for (const pre of el.querySelectorAll("pre")) {
     const code = pre.querySelector("code");
     const lang = (code?.className.match(/language-(\S+)/) ?? [])[1] ?? "";
-    const box = h("div.code", h("div.bar", h("span", lang), copyBtn(() => code?.textContent ?? pre.textContent)));
+    const box = h("div.code", h("div.head", h("span", lang), copyBtn(() => code?.textContent ?? pre.textContent)));
     pre.replaceWith(box);
     box.append(pre);
   }
@@ -460,7 +460,7 @@ function modelCard(b, where) {
   const best = recommended() === b;
   let line = b.about + " " + gb(b.size);
   if (busy && d) line = `Downloading… ${Math.floor((100 * d.got) / d.total)}%` + (d.speed > 0 ? ` · ${gb(d.speed)}/s · ${eta(d.total - d.got, d.speed)}` : "");
-  else if (f.ready) line = inUse ? "In use" : "Downloaded";
+  else if (f.ready) line = inUse ? b.about : "Downloaded";
   else if (f.partial) line = "Paused. Resume to continue where it stopped.";
   let actions;
   if (busy) actions = h("button.btn.text", { onclick: () => pauseBrain(b) }, "Pause");
