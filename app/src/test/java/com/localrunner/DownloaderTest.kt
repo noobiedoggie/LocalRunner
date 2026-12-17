@@ -1,6 +1,5 @@
 package com.localrunner
 
-import com.sun.net.httpserver.HttpServer
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -8,9 +7,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.nio.file.Files
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlin.random.Random
 
 class DownloaderTest {
@@ -19,33 +22,40 @@ class DownloaderTest {
     private val expireOnce = AtomicInteger(0)
     private val dir = Files.createTempDirectory("dl").toFile()
 
-    // /file redirects to /cdn like Hugging Face does; /cdn serves byte ranges
-    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
-        createContext("/file") { ex ->
-            ex.responseHeaders.add("Location", "/cdn")
-            ex.sendResponseHeaders(302, -1)
-            ex.close()
-        }
-        createContext("/cdn") { ex ->
-            val (a, b) = ex.requestHeaders.getFirst("Range").removePrefix("bytes=").split('-').map { it.toInt() }
-            if (a > 0 && expireOnce.getAndDecrement() > 0) {
-                ex.sendResponseHeaders(403, -1)
-                ex.close()
-                return@createContext
+    // /file redirects to /cdn like Hugging Face does; /cdn serves byte ranges. A plain socket server, because
+    // Android unit tests have no com.sun.net.httpserver.
+    private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+    private val pool = Executors.newFixedThreadPool(8)
+    init {
+        thread(isDaemon = true) {
+            while (!server.isClosed) {
+                val sock = runCatching { server.accept() }.getOrNull() ?: break
+                pool.execute { sock.use { serve(it) } }
             }
-            ex.responseHeaders.add("Content-Range", "bytes $a-$b/${data.size}")
-            ex.sendResponseHeaders(206, (b - a + 1).toLong())
-            ex.responseBody.use { it.write(data, a, b - a + 1) }
-            served.addAndGet(b - a + 1)
         }
-        executor = java.util.concurrent.Executors.newFixedThreadPool(8)
-        start()
     }
-    private val url = "http://127.0.0.1:${server.address.port}/file"
+    private val url = "http://127.0.0.1:${server.localPort}/file"
+
+    private fun serve(sock: Socket) {
+        val inp = sock.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+        val path = inp.readLine()?.split(' ')?.getOrNull(1) ?: return
+        val headers = generateSequence { inp.readLine()?.takeIf { it.isNotEmpty() } }
+            .associate { it.substringBefore(':').lowercase() to it.substringAfter(':').trim() }
+        val out = sock.getOutputStream()
+        fun head(status: String, vararg h: String) = out.write(("HTTP/1.1 $status\r\n" + h.joinToString("") { "$it\r\n" } + "Connection: close\r\n\r\n").toByteArray())
+        if (path == "/file") return head("302 Found", "Location: /cdn", "Content-Length: 0")
+        val (a, b) = headers.getValue("range").removePrefix("bytes=").split('-').map { it.toInt() }
+        if (a > 0 && expireOnce.getAndDecrement() > 0) return head("403 Forbidden", "Content-Length: 0")
+        head("206 Partial Content", "Content-Range: bytes $a-$b/${data.size}", "Content-Length: ${b - a + 1}")
+        out.write(data, a, b - a + 1)
+        out.flush()
+        served.addAndGet(b - a + 1)
+    }
 
     @After
     fun tearDown() {
-        server.stop(0)
+        server.close()
+        pool.shutdownNow()
         dir.deleteRecursively()
     }
 
