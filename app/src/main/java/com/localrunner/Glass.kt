@@ -14,17 +14,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -49,8 +50,8 @@ val Rim = Brush.linearGradient(0f to Color.White.copy(alpha = 0.34f), 0.5f to Co
 
 // smoked glass: darker than what's behind, with a little light on top
 private val GlassTint = Color(0x63272727)
-// floating glass without blur would show the text under it, so there it's nearly solid
-private val FlatBar = Color(0xEE111111)
+// floating glass without blur would show the text under it, so there it's solid
+private val FlatBar = Color(0xFF121212)
 private val EdgeFade = listOf(Color.Black.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.45f), Color.Transparent)
 
 /** Frosted glass without the backdrop: cards inside scrolling content, screenshots and older phones. */
@@ -69,7 +70,7 @@ fun Modifier.glass(shape: Shape = CircleShape, smoke: Float = 0f, scale: () -> F
     return drawBackdrop(
         b, { shape },
         effects = {
-            blur(8.dp.toPx())
+            blur((8f + 16f * smoke).dp.toPx())
             lens(14.dp.toPx(), 28.dp.toPx(), chromaticAberration = true)
         },
         highlight = { Highlight(width = 1.dp) },
@@ -118,28 +119,29 @@ fun GlassScreen(
     bottom: (@Composable () -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    val d = LocalDensity.current
-    var topH by remember { mutableIntStateOf(0) }
-    var bottomH by remember { mutableIntStateOf(0) }
-    val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    Box(Modifier.fillMaxSize()) {
+    // Scaffold measures the bars before the content, so the padding is right from the first frame
+    Scaffold(
+        topBar = { Bar(backdrop, up = true, Modifier.statusBarsPadding(), top) },
+        bottomBar = { if (bottom != null) Bar(backdrop, up = false, Modifier.navigationBarsPadding().imePadding(), bottom) },
+        containerColor = Color.Transparent, contentColor = Color.White,
+    ) { pad ->
         Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
             Ambient()
-            content(PaddingValues(top = with(d) { topH.toDp() }, bottom = if (bottom == null) navBar else with(d) { bottomH.toDp() }))
-        }
-        // content fades out under the bars, like the scroll edge on iOS
-        Box(Modifier.fillMaxWidth().height(with(d) { topH.toDp() } + 16.dp).background(Brush.verticalGradient(EdgeFade)))
-        if (bottom != null) Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(with(d) { bottomH.toDp() } + 16.dp)
-                .background(Brush.verticalGradient(EdgeFade.reversed())),
-        )
-        CompositionLocalProvider(LocalBackdrop provides backdrop) {
-            Box(Modifier.fillMaxWidth().onSizeChanged { topH = it.height }.statusBarsPadding()) { top() }
-            if (bottom != null) Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomH = it.height }.navigationBarsPadding().imePadding(),
-            ) { bottom() }
+            content(pad)
         }
     }
+}
+
+@Composable
+private fun Bar(backdrop: LayerBackdrop?, up: Boolean, insets: Modifier, content: @Composable () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().drawBehind {
+            // content fades out under the bar, like the scroll edge on iOS
+            val extra = 16.dp.toPx()
+            val y = if (up) 0f else -extra
+            drawRect(Brush.verticalGradient(if (up) EdgeFade else EdgeFade.reversed(), y, y + size.height + extra), Offset(0f, y), Size(size.width, size.height + extra))
+        }.then(insets),
+    ) { CompositionLocalProvider(LocalBackdrop provides backdrop) { content() } }
 }
 
 val SheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
