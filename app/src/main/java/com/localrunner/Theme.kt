@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -116,7 +118,8 @@ fun IconTile(id: Int, size: Dp = 44.dp, bg: Color = Surface2, tint: Color = Colo
     }
 }
 
-class Brand(val logo: Int, val color: Color)
+/** [full]: [logo] is a full-colour picture that fills the tile as-is. */
+class Brand(val logo: Int, val color: Color, val full: Boolean = false)
 
 val BRANDS = mapOf(
     "GitHub" to Brand(R.drawable.brand_github, Color(0xFF181717)),
@@ -132,12 +135,12 @@ val BRANDS = mapOf(
     "Zapier" to Brand(R.drawable.brand_zapier, Color(0xFFFF4F00)),
     "Exa" to Brand(R.drawable.brand_exa, Color(0xFF0143D9)),
     "Composio" to Brand(R.drawable.brand_composio, Color(0xFF000000)),
-    "Google AI Studio" to Brand(R.drawable.brand_aistudio, Color(0xFF4285F4)),
+    "Google AI Studio" to Brand(R.drawable.brand_aistudio, Color(0xFF4285F4), full = true),
     "Groq" to Brand(R.drawable.brand_groq, Color(0xFFF55036)),
     "OpenAI" to Brand(R.drawable.brand_openai, Color(0xFF000000)),
     "Cerebras" to Brand(R.drawable.brand_cerebras, Color(0xFFF15A29)),
     "xAI" to Brand(R.drawable.brand_xai, Color(0xFF000000)),
-    "OpenRouter" to Brand(R.drawable.brand_openrouter, Color(0xFF94A3B8)),
+    "OpenRouter" to Brand(R.drawable.brand_openrouter, Color(0xFF090E11), full = true),
     "Mistral" to Brand(R.drawable.brand_mistral, Color(0xFFFA520F)),
     "DeepSeek" to Brand(R.drawable.brand_deepseek, Color(0xFF5786FE)),
     "NVIDIA NIM" to Brand(R.drawable.brand_nvidia, Color(0xFF76B900)),
@@ -152,6 +155,10 @@ fun LogoTile(name: String, size: Dp = 44.dp) {
         Box(Modifier.size(size).clip(shape).background(Surface2).border(1.dp, Line, shape), contentAlignment = Alignment.Center) {
             Text(name.take(1).uppercase(), fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.SemiBold)
         }
+        return
+    }
+    if (b.full) {
+        Image(painterResource(b.logo), name, Modifier.size(size).clip(shape), contentScale = ContentScale.Crop)
         return
     }
     // near-black brands (GitHub, Notion) read best as black on white, like their own app icons
