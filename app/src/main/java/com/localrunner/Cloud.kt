@@ -25,7 +25,11 @@ object Cloud {
         Provider("deepseek", "DeepSeek", "DeepSeek models.", "https://api.deepseek.com/v1/", "deepseek-chat", "https://platform.deepseek.com/api_keys"),
         Provider("cerebras", "Cerebras", "Open models, very fast. Free to start.", "https://api.cerebras.ai/v1/", "gpt-oss-120b", "https://cloud.cerebras.ai"),
         Provider("xai", "xAI", "Grok models.", "https://api.x.ai/v1/", "grok-4", "https://console.x.ai"),
+        Provider("nvidia", "NVIDIA NIM", "Open models hosted by NVIDIA. Free to start.", "https://integrate.api.nvidia.com/v1/", "meta/llama-3.3-70b-instruct", "https://build.nvidia.com/settings/api-keys"),
     )
+
+    // speech, pictures, embeddings and safety classifiers are listed too, but can't chat
+    private val NOT_CHAT = Regex("embed|whisper|tts|rerank|moderation|dall-e|imagen|veo|-image|audio|transcribe|realtime|speech|guard", RegexOption.IGNORE_CASE)
 
     @Volatile private var live: HttpURLConnection? = null
 
@@ -35,13 +39,14 @@ object Cloud {
         setRequestProperty("Authorization", "Bearer ${key.trim()}")
     }
 
-    /** The model ids [key] can use, sorted. */
+    /** The chat models [key] can use, sorted. */
     fun models(p: Provider, key: String): List<String> {
         val c = open(p, key, "models")
         try {
             check(c, p)
             val data = JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("data")
-            return (0 until data.length()).map { data.getJSONObject(it).getString("id").removePrefix("models/") }.sorted()
+            return (0 until data.length()).map { data.getJSONObject(it).getString("id").removePrefix("models/") }
+                .filterNot { NOT_CHAT.containsMatchIn(it) }.sorted()
         } finally {
             c.disconnect()
         }

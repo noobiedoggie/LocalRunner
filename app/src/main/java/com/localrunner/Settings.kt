@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -232,7 +233,7 @@ private fun KeySheet(p: Provider, close: () -> Unit) {
             )
             problem?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 6.dp)) }
             Spacer(Modifier.height(8.dp))
-            val shown = models.filter { m -> query.let { it == null || m.contains(it.trim(), true) } }.take(60)
+            val shown = models.filter { m -> query.let { it == null || m.contains(it.trim(), true) } }
             ExposedDropdownMenuBox(menu && shown.isNotEmpty(), { menu = it; if (it) query = null }) {
                 OutlinedTextField(
                     model, { model = it; query = it; menu = true },
@@ -261,6 +262,79 @@ private fun KeySheet(p: Provider, close: () -> Unit) {
                 close()
             }, Modifier.align(Alignment.CenterHorizontally)) { Text("Remove key", color = Dim) }
         }
+    }
+}
+
+/** Every model of every saved key (and the AI on this phone), with search. Picking one switches to it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ModelPicker(close: () -> Unit) {
+    val keyed = Cloud.PROVIDERS.filter { it.key.isNotBlank() }
+    val lists = remember { mutableStateMapOf<String, Result<List<String>>>() }
+    LaunchedEffect(Unit) {
+        keyed.forEach { p -> launch { lists[p.id] = runCatching { withContext(Dispatchers.IO) { Cloud.models(p, p.key) } } } }
+    }
+    var query by remember { mutableStateOf("") }
+    fun pick(p: Provider?, model: String) {
+        if (p != null) p.model = model
+        App.cloudId = p?.id.orEmpty()
+        App.save()
+        Agent.switched()
+        close()
+    }
+    ModalBottomSheet(onDismissRequest = close, containerColor = Surface1) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).imePadding().padding(horizontal = 16.dp)) {
+            Text("Choose a model", fontFamily = Serif, fontSize = 24.sp, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
+            OutlinedTextField(
+                query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search models", color = Dim) },
+                leadingIcon = { Ico(R.drawable.ic_search, 18.dp, Dim) },
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color.White, unfocusedBorderColor = Line, cursorColor = Color.White),
+            )
+            val q = query.trim()
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
+                if (App.modelPath() != null && (q.isEmpty() || App.brain.name.contains(q, true))) item {
+                    PickRow(App.brain.name, "On this phone", App.cloud == null) { pick(null, "") }
+                }
+                keyed.forEach { p ->
+                    val r = lists[p.id]
+                    val models = r?.getOrNull()?.filter { q.isEmpty() || it.contains(q, true) }.orEmpty()
+                    if (q.isNotEmpty() && models.isEmpty()) return@forEach
+                    item(key = "h-" + p.id) {
+                        Row(Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            LogoTile(p.name, 24.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(p.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Muted)
+                            if (r == null) {
+                                Spacer(Modifier.width(10.dp))
+                                CircularProgressIndicator(Modifier.size(14.dp), color = Muted, strokeWidth = 2.dp)
+                            }
+                        }
+                        r?.exceptionOrNull()?.let { Text(it.message ?: "Couldn't load the models", color = Color(0xFFFF8A80), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp)) }
+                    }
+                    items(models, key = { p.id + "/" + it }) { m ->
+                        PickRow(m, null, App.cloud == p && p.model == m) { pick(p, m) }
+                    }
+                }
+                if (keyed.isEmpty()) item {
+                    Text("Add a key in Settings → Online AI to use online models here.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(4.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickRow(title: String, sub: String?, on: Boolean, tap: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (on) Surface2 else Color.Transparent)
+            .clickable(onClick = tap).padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            sub?.let { Text(it, color = Muted, fontSize = 12.sp) }
+        }
+        if (on) Ico(R.drawable.ic_check, 16.dp, Color.White)
     }
 }
 

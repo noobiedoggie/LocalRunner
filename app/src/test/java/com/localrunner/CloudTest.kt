@@ -24,7 +24,7 @@ class CloudTest {
                     body = CharArray(headers["content-length"]?.toInt() ?: 0).also { c -> inp.read(c) }.concatToString()
                     val (status, type, reply) = when {
                         headers["authorization"] != "Bearer good" -> Triple("401 Unauthorized", "application/json", """[{"error":{"code":401,"message":"API key not valid."}}]""")
-                        path.endsWith("/models") -> Triple("200 OK", "application/json", """{"data":[{"id":"models/zeta"},{"id":"alpha"}]}""")
+                        path.endsWith("/models") -> Triple("200 OK", "application/json", """{"data":[{"id":"models/zeta"},{"id":"text-embedding-3-small"},{"id":"alpha"},{"id":"whisper-large-v3"}]}""")
                         "broken" in body -> Triple("200 OK", "text/event-stream", "data: {\"error\":{\"message\":\"Provider returned error\"}}\n\n")
                         else -> Triple("200 OK", "text/event-stream", listOf(
                             """{"choices":[{"delta":{"role":"assistant","content":null,"reasoning":"Hmm"}}]}""",

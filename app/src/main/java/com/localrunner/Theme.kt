@@ -134,6 +134,7 @@ val BRANDS = mapOf(
     "OpenRouter" to Brand(R.drawable.brand_openrouter, Color(0xFF94A3B8)),
     "Mistral" to Brand(R.drawable.brand_mistral, Color(0xFFFA520F)),
     "DeepSeek" to Brand(R.drawable.brand_deepseek, Color(0xFF5786FE)),
+    "NVIDIA NIM" to Brand(R.drawable.brand_nvidia, Color(0xFF76B900)),
 )
 
 /** The service's real logo on its brand color; services without one get their initial. */

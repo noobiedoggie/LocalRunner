@@ -129,17 +129,27 @@ private fun ChatBody(openDrawer: () -> Unit, openSettings: () -> Unit) {
         onDispose { view.keepScreenOn = false }
     }
     var input by rememberSaveable { mutableStateOf("") }
+    var picking by remember { mutableStateOf(false) }
+    if (picking) ModelPicker { picking = false }
     Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(R.drawable.ic_menu, "Chats", onClick = openDrawer)
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            // tap the title to switch models once an online key is saved
+            val canPick = !Agent.busy && Cloud.PROVIDERS.any { it.key.isNotBlank() }
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(enabled = canPick) { picking = true }.padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Text("LocalRunner", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 val st = Agent.status
-                Text(
-                    if (st.isEmpty()) App.cloud?.let { "${it.model} · ${it.name}" } ?: "${App.brain.name} · on this phone" else st + Agent.percent?.let { " $it%" }.orEmpty(),
-                    color = if (st.isEmpty()) Dim else Muted,
-                    fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (st.isEmpty()) App.cloud?.let { "${it.model} · ${it.name}" } ?: "${App.brain.name} · on this phone" else st + Agent.percent?.let { " $it%" }.orEmpty(),
+                        color = if (st.isEmpty()) Dim else Muted,
+                        fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (canPick && st.isEmpty()) Ico(R.drawable.ic_chevron_down, 14.dp, Dim)
+                }
             }
             IconBtn(R.drawable.ic_square_pen, "New chat") { Agent.newChat() }
         }
