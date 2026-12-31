@@ -125,6 +125,10 @@ object App {
     /** The chosen image model if downloaded, else any downloaded one, else null. */
     val painter get() = PAINTERS.find { it.id == painterId && it.file.ready } ?: PAINTERS.find { it.file.ready }
 
+    var cloudId by mutableStateOf("")  // the online AI in use; empty = the AI on this phone
+    /** The online AI in use, if its key is set. */
+    val cloud get() = Cloud.PROVIDERS.find { it.id == cloudId && it.key.isNotBlank() }
+
     var introDone by mutableStateOf(false)
     var nCtx by mutableIntStateOf(8192)
     var think by mutableStateOf(false)
@@ -152,6 +156,11 @@ object App {
         brainId = prefs.getString("brain", null) ?: BRAINS[0].id
         painterId = prefs.getString("painter", null) ?: PAINTERS[0].id
         expand = prefs.getBoolean("expand", true)
+        cloudId = prefs.getString("cloud", null).orEmpty()
+        Cloud.PROVIDERS.forEach {
+            it.key = prefs.getString("key_${it.id}", null).orEmpty()
+            it.model = prefs.getString("model_${it.id}", null) ?: it.default
+        }
         imported = prefs.getString("imported", null)
         val arr = JSONArray(prefs.getString("servers", "[]"))
         for (i in 0 until arr.length()) arr.getJSONObject(i).let {
@@ -169,6 +178,11 @@ object App {
         putString("brain", brainId)
         putString("painter", painterId)
         putBoolean("expand", expand)
+        putString("cloud", cloudId)
+        Cloud.PROVIDERS.forEach {
+            putString("key_${it.id}", it.key)
+            putString("model_${it.id}", it.model)
+        }
         putString("imported", imported)
         putString("servers", JSONArray(servers.map {
             JSONObject().put("name", it.name).put("url", it.url).put("token", it.token).put("auth", it.auth)

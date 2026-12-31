@@ -15,7 +15,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.time.LocalDate
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
@@ -106,9 +109,11 @@ object Agent {
     private val history = mutableListOf<Pair<String, Int>>()  // text fed after the system prompt + its token count
     private var open = false  // the last assistant turn still needs its <|im_end|>
     @Volatile private var stopped = false
+    private var past: MutableList<JSONObject>? = null  // online AI: the chat so far; null = read it from msgs
+
 
     private fun instructions() = buildString {
-        append("You are LocalRunner, a private assistant running fully offline on the user's phone.\n\n")
+        append(if (App.cloud == null) "You are LocalRunner, a private assistant running fully offline on the user's phone.\n\n" else "You are LocalRunner, an assistant on the user's phone.\n\n")
         append("Rules:\n")
         append("- Answer directly and concisely. Go deep only when asked. Use Markdown lists, tables and code blocks when they help.\n")
         append("- Skills are expert playbooks. When a request matches a skill below, call load_skill with its name FIRST, then follow it. Usually one skill is enough. Never load skills for small talk or simple facts.\n")
@@ -130,7 +135,7 @@ object Agent {
 
     /** Load the model and system prompt as soon as the chat opens, so the first reply starts fast. */
     fun warmup() {
-        scope.launch { prepare() }
+        if (App.cloud == null) scope.launch { prepare() }
     }
 
     fun send(text: String) {
@@ -139,10 +144,12 @@ object Agent {
         stopped = false
         msgs += Msg("user", text.trim())
         val id = chatId ?: System.currentTimeMillis().toString().also { chatId = it }
+        val cloud = App.cloud
         scope.launch {
             try {
-                if (!prepare()) return@launch
-                replay?.let { turns ->
+                if (cloud != null) withContext(llm) { unload() }
+                else if (!prepare()) return@launch
+                else replay?.let { turns ->
                     replay = null
                     status = "Reading this chat again…"
                     withContext(llm) { reading { turns.forEach { feed(it) } } }
@@ -150,11 +157,12 @@ object Agent {
                 val hint = Skills.match(text).joinToString { it.name }
                 val ask = text.trim() + (if (hint.isEmpty()) "" else "\n\n(Matching skills: $hint)") +
                     if (App.expand && wantsExpansion(text, hint.isNotEmpty())) EXPAND else ""
+                var next = ask  // online AI: the next user message
                 var chunk = fmt.user(ask, App.think)
                 for (step in 0 until 12) {
                     val m = Msg("assistant").also { msgs += it }
                     status = ""
-                    val raw = withContext(llm) { feed(chunk); generate(m) }
+                    val raw = if (cloud != null) cloudTurn(cloud, next, m) else withContext(llm) { feed(chunk); generate(m) }
                     writing = ""
                     if (stopped) break
                     val calls = parseToolCalls(raw)
@@ -168,11 +176,12 @@ object Agent {
                         Tools.run(c) { out -> scope.launch { msgs += out } }
                     }
                     if (stopped) break
+                    next = results.joinToString("\n") { "<tool_response>\n$it\n</tool_response>" }
                     chunk = fmt.tools(results, App.think)
                 }
                 status = ""
             } catch (e: Exception) {
-                status = e.message ?: "Something went wrong"
+                status = if (stopped) "" else e.message ?: "Something went wrong"
             } finally {
                 msgs.removeAll { it.role == "assistant" && it.text.isEmpty() && it.thought.isEmpty() && it.steps.isEmpty() }
                 busy = false
@@ -203,6 +212,7 @@ object Agent {
     fun stop() {
         stopped = true
         Llm.stop()
+        Cloud.stop()
         if (Tools.drawing) Sd.cancel()
     }
 
@@ -211,6 +221,7 @@ object Agent {
         msgs.clear()
         chatId = null
         replay = null
+        past = null
         reset()
     }
 
@@ -221,7 +232,52 @@ object Agent {
         msgs.addAll(History.read(id))
         chatId = id
         replay = turns(msgs)
+        past = null
         reset()
+    }
+
+    /** Another AI was chosen: it reads this chat again before the next message. */
+    fun switched() {
+        if (busy) return
+        replay = turns(msgs)
+        past = null
+        reset()
+    }
+
+    /** One answer from the online AI [p]. [user] is the request or the tool results. The tool format is the
+     *  phone model's, as text, so the rest of the loop (parsing, file cards, the writing line) stays the same. */
+    private suspend fun cloudTurn(p: Provider, user: String, m: Msg): String {
+        val chat = past ?: msgs.dropLast(2)  // minus this request and its empty answer
+            .filter { it.role == "user" || (it.role == "assistant" && it.text.isNotEmpty()) }
+            .mapTo(mutableListOf()) { chatMsg(it.role, it.text) }
+            .also { past = it }
+        chat += chatMsg("user", user)
+        val sys = Qwen35.system(Tools.schemas().map { it.toString() }, instructions())
+            .removePrefix("<|im_start|>system\n").removeSuffix(END) + "\n\nToday is ${LocalDate.now()}."
+        val body = JSONArray().put(chatMsg("system", sys))
+        fitChat(chat, CLOUD_CHARS).forEach { body.put(it) }
+        val text = try {
+            withContext(Dispatchers.IO) {
+                Cloud.chat(p, body) { think, answer ->
+                    val raw = if (answer.isEmpty()) think else "$think</think>$answer"
+                    scope.launch { show(m, raw, think.isNotEmpty()) }
+                }
+            }
+        } catch (e: IOException) {
+            if (stopped) "" else error("Couldn't reach ${p.name}. Check your internet connection.")
+        }
+        if (text.isNotEmpty()) chat += chatMsg("assistant", text)
+        return text
+    }
+
+    /** Frees the phone model's RAM while an online AI answers. */
+    private fun unload() {
+        if (loadedKey == null) return
+        Llm.free()
+        loadedKey = null
+        baseKey = null
+        history.clear()
+        open = false
     }
 
     fun delete(id: String) {
@@ -396,6 +452,32 @@ object Agent {
         if (think && !done) status = "Thinking…"
         else if (status == "Thinking…") status = ""
     }
+}
+
+// shortcut: about 12k tokens of chat, so free tiers with small per-minute limits (Groq) keep working;
+// raise it per provider if long chats lose their start on big-context models.
+const val CLOUD_CHARS = 48_000
+
+fun chatMsg(role: String, content: String): JSONObject = JSONObject().put("role", role).put("content", content)
+
+/** The newest messages within [budget] characters, starting at a user message (at least the last one), with
+ *  neighbours of the same role merged: some providers reject two user or assistant messages in a row. */
+fun fitChat(chat: List<JSONObject>, budget: Int): List<JSONObject> {
+    var start = chat.size
+    var sum = 0
+    for (i in chat.indices.reversed()) {
+        sum += chat[i].getString("content").length
+        if (sum > budget && start < chat.size) break
+        if (chat[i].getString("role") == "user") start = i
+    }
+    val out = mutableListOf<JSONObject>()
+    for (m in chat.drop(start)) {
+        val last = out.lastOrNull()
+        if (last != null && last.getString("role") == m.getString("role")) {
+            out[out.lastIndex] = chatMsg(m.getString("role"), last.getString("content") + "\n\n" + m.getString("content"))
+        } else out += m
+    }
+    return out
 }
 
 const val EXPAND = "\n\n(Before anything else, even before a tool call, rewrite my request as a detailed, precise prompt for yourself inside <prompt></prompt>: " +

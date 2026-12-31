@@ -18,10 +18,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 fun Header(title: String, back: () -> Unit) {
@@ -52,10 +56,10 @@ fun SettingsScreen(back: () -> Unit, open: (String) -> Unit, importModel: () -> 
             SectionTitle("AI")
             App.BRAINS.forEach { b ->
                 ModelCard(b.file, b.name, b.about, R.drawable.ic_cpu) {
-                    if (b == App.brain) Text("In use", color = Muted, fontSize = 13.sp)
+                    if (b == App.brain && App.cloud == null) Text("In use", color = Muted, fontSize = 13.sp)
                     else Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton({ b.file.remove() }) { Text("Remove", color = Dim) }
-                        SecondaryButton("Use") { App.brainId = b.id; App.save() }
+                        SecondaryButton("Use") { App.brainId = b.id; App.cloudId = ""; App.save(); Agent.switched() }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -65,6 +69,11 @@ fun SettingsScreen(back: () -> Unit, open: (String) -> Unit, importModel: () -> 
                     Text(if (App.imported != null) "Using your own model file ✓" else "Use my own model file (.gguf)", color = Muted)
                 }
                 if (App.imported != null) TextButton({ App.clearImport() }) { Text("Stop using it", color = Dim) }
+            }
+            Panel(onClick = { open("online") }) {
+                NavRow("Online AI", App.cloud?.let { "In use: ${it.model} · ${it.name}" } ?: "Use Gemini, Groq, OpenRouter and more with your own key") {
+                    IconTile(R.drawable.ic_globe)
+                }
             }
             SectionTitle("Pictures")
             App.PAINTERS.forEach { p ->
@@ -130,12 +139,127 @@ fun SettingsScreen(back: () -> Unit, open: (String) -> Unit, importModel: () -> 
                     IconTile(R.drawable.ic_lock)
                     Spacer(Modifier.width(14.dp))
                     Text(
-                        "Your chats stay on this phone. The internet is only used to download the AI, and when it searches the web or uses an app you connected.",
+                        App.cloud?.let { "Your messages go to ${it.name} while you use it. Chats are saved only on this phone." }
+                            ?: "Your chats stay on this phone. The internet is only used to download the AI, and when it searches the web or uses an app you connected.",
                         color = Muted, fontSize = 14.sp, lineHeight = 20.sp,
                     )
                 }
             }
             Text("LocalRunner", color = Dim, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp))
+        }
+    }
+}
+
+@Composable
+fun OnlineScreen(back: () -> Unit) {
+    var entry by remember { mutableStateOf<Provider?>(null) }
+    Column(Modifier.fillMaxSize().systemBarsPadding()) {
+        Header("Online AI", back)
+        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Text(
+                    "Chat with a big AI on the internet instead of the one on this phone. Faster and smarter, but your messages go to that service. Tap one and paste your key.",
+                    color = Muted, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
+                )
+            }
+            items(Cloud.PROVIDERS, key = { it.id }) { p ->
+                Panel(onClick = { entry = p }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LogoTile(p.name)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(p.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (p.key.isBlank()) p.about else p.model, color = Muted, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        when {
+                            p == App.cloud -> Text("In use", color = Muted, fontSize = 13.sp)
+                            p.key.isNotBlank() -> SecondaryButton("Use") { App.cloudId = p.id; App.save(); Agent.switched() }
+                            else -> Text(
+                                "Add key", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clip(CircleShape).background(Color.White).padding(horizontal = 14.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            if (App.cloud != null) item {
+                TextButton({ App.cloudId = ""; App.save(); Agent.switched() }, Modifier.padding(top = 4.dp)) {
+                    Text("Use the AI on this phone instead", color = Muted)
+                }
+            }
+        }
+    }
+    entry?.let { p -> KeySheet(p) { entry = null } }
+}
+
+/** Key and model for an online AI. The model list comes from the provider once the key works. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun KeySheet(p: Provider, close: () -> Unit) {
+    val ctx = LocalContext.current
+    var key by remember { mutableStateOf(p.key) }
+    var model by remember { mutableStateOf(p.model) }
+    var models by remember { mutableStateOf<List<String>>(emptyList()) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf<String?>(null) }  // null: show every model
+    var menu by remember { mutableStateOf(false) }
+    LaunchedEffect(key) {
+        models = emptyList()
+        problem = null
+        if (key.isBlank()) return@LaunchedEffect
+        delay(600)  // wait until the paste or typing is done
+        runCatching { withContext(Dispatchers.IO) { Cloud.models(p, key) } }
+            .onSuccess { models = it }
+            .onFailure { problem = it.message ?: "Couldn't check the key" }
+    }
+    ModalBottomSheet(onDismissRequest = close, containerColor = Surface1) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LogoTile(p.name)
+                Spacer(Modifier.width(14.dp))
+                Text(p.name, fontFamily = Serif, fontSize = 24.sp)
+            }
+            Spacer(Modifier.height(14.dp))
+            Text("Tap “Get key”, create one, then paste it here. It stays on this phone.", color = Muted, fontSize = 15.sp, lineHeight = 21.sp)
+            Spacer(Modifier.height(14.dp))
+            SecondaryButton("Get key", icon = R.drawable.ic_external_link) { openTab(ctx, p.keys) }
+            Spacer(Modifier.height(14.dp))
+            val fieldColors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color.White, unfocusedBorderColor = Line, cursorColor = Color.White)
+            OutlinedTextField(
+                key, { key = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Key") }, singleLine = true, colors = fieldColors,
+                visualTransformation = PasswordVisualTransformation(),
+            )
+            problem?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 6.dp)) }
+            Spacer(Modifier.height(8.dp))
+            val shown = models.filter { m -> query.let { it == null || m.contains(it.trim(), true) } }.take(60)
+            ExposedDropdownMenuBox(menu && shown.isNotEmpty(), { menu = it; if (it) query = null }) {
+                OutlinedTextField(
+                    model, { model = it; query = it; menu = true },
+                    Modifier.menuAnchor(MenuAnchorType.PrimaryEditable).fillMaxWidth(),
+                    label = { Text("Model") }, singleLine = true, colors = fieldColors,
+                    trailingIcon = { if (models.isNotEmpty()) ExposedDropdownMenuDefaults.TrailingIcon(menu) },
+                )
+                ExposedDropdownMenu(menu && shown.isNotEmpty(), { menu = false }) {
+                    shown.forEach { m -> DropdownMenuItem({ Text(m, fontSize = 14.sp) }, { model = m; query = null; menu = false }) }
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            PrimaryButton("Use ${p.name}", Modifier.fillMaxWidth(), enabled = key.isNotBlank() && model.isNotBlank()) {
+                p.key = key
+                p.model = model.trim()
+                App.cloudId = p.id
+                App.save()
+                Agent.switched()
+                close()
+            }
+            if (p.key.isNotBlank()) TextButton({
+                p.key = ""
+                if (App.cloudId == p.id) App.cloudId = ""
+                App.save()
+                Agent.switched()
+                close()
+            }, Modifier.align(Alignment.CenterHorizontally)) { Text("Remove key", color = Dim) }
         }
     }
 }

@@ -136,7 +136,7 @@ private fun ChatBody(openDrawer: () -> Unit, openSettings: () -> Unit) {
                 Text("LocalRunner", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 val st = Agent.status
                 Text(
-                    if (st.isEmpty()) "${App.brain.name} · on this phone" else st + Agent.percent?.let { " $it%" }.orEmpty(),
+                    if (st.isEmpty()) App.cloud?.let { "${it.model} · ${it.name}" } ?: "${App.brain.name} · on this phone" else st + Agent.percent?.let { " $it%" }.orEmpty(),
                     color = if (st.isEmpty()) Dim else Muted,
                     fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -182,7 +182,7 @@ private fun greeting() = when (LocalTime.now().hour) {
 @Composable
 private fun Welcome(pick: (String) -> Unit, openSettings: () -> Unit) {
     val t = ticker()
-    val hasModel = remember(t) { App.modelPath() != null }
+    val hasModel = remember(t) { App.modelPath() != null || App.cloud != null }
     val preview = LocalInspectionMode.current
     LaunchedEffect(hasModel) { if (hasModel && !preview) Agent.warmup() }
     Column(

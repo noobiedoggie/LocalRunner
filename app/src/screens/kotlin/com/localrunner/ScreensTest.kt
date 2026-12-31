@@ -38,6 +38,8 @@ class ScreensTest {
         Agent.chatId = null
         App.brainId = App.BRAINS[0].id
         App.painterId = App.PAINTERS[0].id
+        App.cloudId = ""
+        Cloud.PROVIDERS.forEach { it.key = ""; it.model = it.default }
         models(true)
     }
 
@@ -150,6 +152,14 @@ class ScreensTest {
             App.LLM4.remove()
             App.KLEIN4.remove()
         }
+    }
+
+    @Test
+    fun online() {
+        Cloud.PROVIDERS[1].key = "x"
+        Cloud.PROVIDERS[2].key = "x"
+        App.cloudId = Cloud.PROVIDERS[1].id
+        shot("online") { OnlineScreen {} }
     }
 
     @Test

@@ -65,6 +65,7 @@ private fun Root() {
             }
             "settings" -> SettingsScreen({ screen = "chat" }, { screen = it }, importModel)
             "connectors" -> ConnectorsScreen { screen = "settings" }
+            "online" -> OnlineScreen { screen = "settings" }
             "skills" -> SkillsScreen { screen = "settings" }
             else -> ChatScreen { screen = "settings" }
         }

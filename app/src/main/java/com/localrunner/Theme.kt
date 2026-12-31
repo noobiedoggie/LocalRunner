@@ -130,6 +130,10 @@ val BRANDS = mapOf(
     "Neon" to Brand(R.drawable.brand_neon, Color(0xFF34D59A)),
     "Cloudflare Docs" to Brand(R.drawable.brand_cloudflare, Color(0xFFF38020)),
     "Zapier" to Brand(R.drawable.brand_zapier, Color(0xFFFF4F00)),
+    "Google AI Studio" to Brand(R.drawable.brand_gemini, Color(0xFF8E75B2)),
+    "OpenRouter" to Brand(R.drawable.brand_openrouter, Color(0xFF94A3B8)),
+    "Mistral" to Brand(R.drawable.brand_mistral, Color(0xFFFA520F)),
+    "DeepSeek" to Brand(R.drawable.brand_deepseek, Color(0xFF5786FE)),
 )
 
 /** The service's real logo on its brand color; services without one get their initial. */
