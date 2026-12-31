@@ -71,6 +71,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.activity:activity-compose:1.12.2")
     implementation("androidx.browser:browser:1.8.0")
+    implementation("io.github.kyant0:backdrop:1.0.6")  // liquid glass: backdrop blur and lens refraction
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")  // android.jar has only stubs of org.json
 }

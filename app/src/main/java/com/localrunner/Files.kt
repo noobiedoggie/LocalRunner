@@ -143,10 +143,10 @@ fun FileViewer(f: File, close: () -> Unit) {
     val ctx = LocalContext.current
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Column(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) {
-            Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconBtn(R.drawable.ic_x, "Close", onClick = close)
-                Text(f.name, Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                IconBtn(R.drawable.ic_share, "Share") { share(ctx, f) }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                GlassIcon(R.drawable.ic_x, "Close", close)
+                Text(f.name, Modifier.weight(1f).padding(horizontal = 12.dp), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                GlassIcon(R.drawable.ic_share, "Share") { share(ctx, f) }
             }
             if (f.extension.lowercase() in WEB) {
                 AndroidView(

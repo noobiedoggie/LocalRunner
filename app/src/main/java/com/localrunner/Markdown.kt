@@ -111,7 +111,7 @@ private fun TableView(rows: List<List<String>>, color: Color) {
     val cols = rows.maxOf { it.size }
     Column(Modifier.clip(shape).border(1.dp, Line, shape).horizontalScroll(rememberScrollState())) {
         rows.forEachIndexed { r, row ->
-            Row(Modifier.background(if (r == 0) Surface2 else Color.Transparent)) {
+            Row(Modifier.background(if (r == 0) Color.White.copy(alpha = 0.08f) else Color.Transparent)) {
                 for (c in 0 until cols) {
                     Text(
                         inline(row.getOrElse(c) { "" }), color = color, fontSize = 14.sp,
@@ -131,8 +131,8 @@ private fun CodeBlock(lang: String, code: String) {
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
     val shape = RoundedCornerShape(14.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(Surface1).border(1.dp, Line, shape)) {
-        Row(Modifier.fillMaxWidth().background(Surface2).padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxWidth().flatGlass(shape, 0.04f)) {
+        Row(Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.06f)).padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(lang.ifEmpty { "code" }, color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
             Row(
                 Modifier.clip(RoundedCornerShape(8.dp)).clickable { copy(ctx, code); copied = true }.padding(8.dp),
@@ -160,7 +160,7 @@ fun inline(s: String): AnnotatedString = buildAnnotatedString {
         val g = m.groups
         when {
             g[1] != null -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(inline(g[1]!!.value)) }
-            g[2] != null -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = Surface2, fontSize = 14.sp)) { append(" ${g[2]!!.value} ") }
+            g[2] != null -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = Color.White.copy(alpha = 0.12f), fontSize = 14.sp)) { append(" ${g[2]!!.value} ") }
             g[3] != null -> withLink(LinkAnnotation.Url(g[4]!!.value, link)) { append(g[3]!!.value) }
             g[5] != null -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(g[5]!!.value) }
             else -> withLink(LinkAnnotation.Url(g[6]!!.value, link)) { append(g[6]!!.value) }

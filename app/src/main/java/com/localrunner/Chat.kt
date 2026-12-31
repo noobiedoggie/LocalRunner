@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyant.backdrop.backdrops.LayerBackdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -50,18 +51,26 @@ import java.time.format.DateTimeFormatter
 fun ChatScreen(drawerOpen: Boolean = false, openSettings: () -> Unit) {
     val drawer = rememberDrawerState(if (drawerOpen) DrawerValue.Open else DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    // the drawer is glass over the same chat the bars float on
+    val backdrop = rememberGlassBackdrop()
     ModalNavigationDrawer(
-        drawerContent = { HistoryDrawer({ scope.launch { drawer.close() } }, openSettings) },
+        drawerContent = {
+            CompositionLocalProvider(LocalBackdrop provides backdrop) { HistoryDrawer({ scope.launch { drawer.close() } }, openSettings) }
+        },
         drawerState = drawer,
-        scrimColor = Color.Black.copy(alpha = 0.6f),
+        scrimColor = Color.Black.copy(alpha = 0.4f),
     ) {
-        ChatBody({ scope.launch { drawer.open() } }, openSettings)
+        ChatBody(backdrop, { scope.launch { drawer.open() } }, openSettings)
     }
 }
 
 @Composable
 private fun HistoryDrawer(close: () -> Unit, openSettings: () -> Unit) {
-    ModalDrawerSheet(drawerContainerColor = Color(0xFF0B0B0B), drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)) {
+    val shape = RoundedCornerShape(32.dp)
+    ModalDrawerSheet(
+        Modifier.padding(8.dp).glass(shape, smoke = 0.55f), drawerShape = shape,
+        drawerContainerColor = Color.Transparent, drawerTonalElevation = 0.dp,
+    ) {
         Column(Modifier.fillMaxHeight().padding(horizontal = 12.dp, vertical = 16.dp)) {
             Row(Modifier.padding(start = 8.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Image(painterResource(R.drawable.logo), null, Modifier.size(30.dp))
@@ -77,7 +86,7 @@ private fun HistoryDrawer(close: () -> Unit, openSettings: () -> Unit) {
                 items(History.chats, key = { it.id }) { c ->
                     val on = c.id == Agent.chatId
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (on) Surface2 else Color.Transparent)
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (on) Color.White.copy(alpha = 0.12f) else Color.Transparent)
                             .clickable { Agent.open(c.id); close() }.padding(start = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -119,7 +128,7 @@ private fun day(t: Long): String {
 }
 
 @Composable
-private fun ChatBody(openDrawer: () -> Unit, openSettings: () -> Unit) {
+private fun ChatBody(backdrop: LayerBackdrop?, openDrawer: () -> Unit, openSettings: () -> Unit) {
     val preview = LocalInspectionMode.current
     LaunchedEffect(Unit) { if (!preview) Agent.warmup() }
     val view = LocalView.current
@@ -131,44 +140,56 @@ private fun ChatBody(openDrawer: () -> Unit, openSettings: () -> Unit) {
     var input by rememberSaveable { mutableStateOf("") }
     var picking by remember { mutableStateOf(false) }
     if (picking) ModelPicker { picking = false }
-    Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-        Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconBtn(R.drawable.ic_menu, "Chats", onClick = openDrawer)
+    GlassScreen(
+        backdrop = backdrop,
+        top = { ChatTop(openDrawer) { picking = true } },
+        bottom = {
+            Composer(input, { input = it }) {
+                Agent.send(input)
+                input = ""
+            }
+        },
+    ) { pad ->
+        val list = Agent.msgs
+        if (list.isEmpty()) Welcome(pad, { Agent.send(it) }, openSettings)
+        else LazyColumn(
+            Modifier.fillMaxSize(), reverseLayout = true,
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = pad.calculateTopPadding() + 12.dp, bottom = pad.calculateBottomPadding() + 12.dp),
+        ) {
+            // reversed: new text grows from the bottom with no scroll bookkeeping
+            items(list.asReversed(), key = { it.id }) { m ->
+                val i = list.indexOf(m)
+                val next = list.getOrNull(i + 1)
+                Message(m, last = i == list.lastIndex, endOfTurn = next == null || next.role == "user")
+            }
+        }
+    }
+}
+
+/** Floating glass bar: chats, the AI in use (tap to switch), new chat. */
+@Composable
+private fun ChatTop(openDrawer: () -> Unit, pick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        GlassIcon(R.drawable.ic_menu, "Chats", openDrawer)
+        Box(Modifier.weight(1f).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
             // tap the title to switch models once an online key is saved
             val canPick = !Agent.busy && Cloud.PROVIDERS.any { it.key.isNotBlank() }
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(enabled = canPick) { picking = true }.padding(vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                Modifier.heightIn(min = 46.dp).glassButton(enabled = canPick, onClick = pick).padding(horizontal = 18.dp, vertical = 5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
             ) {
-                Text("LocalRunner", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text("LocalRunner", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 val st = Agent.status
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (st.isEmpty()) App.cloud?.let { "${it.model} · ${it.name}" } ?: "${App.brain.name} · on this phone" else st + Agent.percent?.let { " $it%" }.orEmpty(),
-                        color = if (st.isEmpty()) Dim else Muted,
-                        fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                        color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (canPick && st.isEmpty()) Ico(R.drawable.ic_chevron_down, 14.dp, Dim)
-                }
-            }
-            IconBtn(R.drawable.ic_square_pen, "New chat") { Agent.newChat() }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            val list = Agent.msgs
-            if (list.isEmpty()) Welcome({ Agent.send(it) }, openSettings)
-            else LazyColumn(Modifier.fillMaxSize(), reverseLayout = true, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)) {
-                // reversed: new text grows from the bottom with no scroll bookkeeping
-                items(list.asReversed(), key = { it.id }) { m ->
-                    val i = list.indexOf(m)
-                    val next = list.getOrNull(i + 1)
-                    Message(m, last = i == list.lastIndex, endOfTurn = next == null || next.role == "user")
+                    if (canPick && st.isEmpty()) Ico(R.drawable.ic_chevron_down, 14.dp, Muted)
                 }
             }
         }
-        Composer(input, { input = it }) {
-            Agent.send(input)
-            input = ""
-        }
+        GlassIcon(R.drawable.ic_square_pen, "New chat") { Agent.newChat() }
     }
 }
 
@@ -190,13 +211,13 @@ private fun greeting() = when (LocalTime.now().hour) {
 }
 
 @Composable
-private fun Welcome(pick: (String) -> Unit, openSettings: () -> Unit) {
+private fun Welcome(pad: PaddingValues, pick: (String) -> Unit, openSettings: () -> Unit) {
     val t = ticker()
     val hasModel = remember(t) { App.modelPath() != null || App.cloud != null }
     val preview = LocalInspectionMode.current
     LaunchedEffect(hasModel) { if (hasModel && !preview) Agent.warmup() }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad).padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(40.dp))
@@ -214,9 +235,8 @@ private fun Welcome(pick: (String) -> Unit, openSettings: () -> Unit) {
             shown.chunked(2).forEach { row ->
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { s ->
-                        val shape = RoundedCornerShape(18.dp)
                         Column(
-                            Modifier.weight(1f).fillMaxHeight().clip(shape).background(Surface1).border(1.dp, Line, shape)
+                            Modifier.weight(1f).fillMaxHeight().flatGlass(RoundedCornerShape(22.dp))
                                 .clickable { pick(s.prompt) }.padding(14.dp),
                         ) {
                             Ico(s.icon, 20.dp, Muted)
@@ -240,8 +260,8 @@ private fun Message(m: Msg, last: Boolean, endOfTurn: Boolean) {
                 SelectionContainer {
                     Text(
                         m.text, fontSize = 16.sp, lineHeight = 23.sp,
-                        modifier = Modifier.widthIn(max = 310.dp).clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp))
-                            .background(Surface2).padding(horizontal = 16.dp, vertical = 11.dp),
+                        modifier = Modifier.widthIn(max = 310.dp).flatGlass(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp), 0.12f)
+                            .padding(horizontal = 16.dp, vertical = 11.dp),
                     )
                 }
             }
@@ -307,7 +327,7 @@ private fun stepIcon(kind: String) = when (kind) {
 @Composable
 private fun StepRow(s: Step, spinning: Boolean) {
     Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(26.dp).clip(CircleShape).background(Surface2), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(26.dp).flatGlass(CircleShape), contentAlignment = Alignment.Center) {
             if (spinning) CircularProgressIndicator(Modifier.size(13.dp), color = Color.White, strokeWidth = 1.5.dp)
             else Ico(stepIcon(s.kind), 14.dp, Muted)
         }
@@ -358,11 +378,7 @@ private fun ImageMessage(m: Msg) {
 
 @Composable
 private fun Composer(input: String, onInput: (String) -> Unit, send: () -> Unit) {
-    val shape = RoundedCornerShape(26.dp)
-    Column(
-        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp)
-            .clip(shape).background(Surface1).border(1.dp, Line, shape).padding(6.dp),
-    ) {
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp).glass(RoundedCornerShape(28.dp)).padding(6.dp)) {
         TextField(
             input, onInput, Modifier.fillMaxWidth(),
             placeholder = { Text("Message LocalRunner", color = Dim, fontSize = 16.sp) },
@@ -390,7 +406,7 @@ private fun Composer(input: String, onInput: (String) -> Unit, send: () -> Unit)
             val busy = Agent.busy
             val enabled = busy || input.isNotBlank()
             Box(
-                Modifier.size(40.dp).clip(CircleShape).background(if (enabled) Color.White else Surface2)
+                Modifier.size(40.dp).clip(CircleShape).background(if (enabled) Color.White else Color.White.copy(alpha = 0.1f))
                     .clickable(enabled = enabled) { if (busy) Agent.stop() else send() },
                 contentAlignment = Alignment.Center,
             ) {

@@ -29,41 +29,44 @@ import kotlinx.coroutines.launch
 fun Intro(importModel: () -> Unit, startPage: Int = 0, done: () -> Unit) {
     val pager = rememberPagerState(startPage) { 4 }
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp)) {
-        Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.End) {
-            if (pager.currentPage < 3) TextButton({ scope.launch { pager.animateScrollToPage(3) } }) { Text("Skip", color = Muted) }
-        }
-        HorizontalPager(pager, Modifier.weight(1f)) { page ->
-            when (page) {
-                0 -> Page(
-                    { Image(painterResource(R.drawable.logo), null, Modifier.size(140.dp)) },
-                    "Meet LocalRunner",
-                    "Your own AI assistant that lives on your phone. Ask it to write, explain, plan, translate, code and much more.",
-                )
-                1 -> Page(
-                    { IconTile(R.drawable.ic_shield_check, 88.dp) },
-                    "Private by design",
-                    "What you type stays on this phone. No account and no subscription. Once it's set up, chatting works even with no internet.",
-                )
-                2 -> Page({ IconTile(R.drawable.ic_sparkles, 88.dp) }, "Smart when it matters", null) {
-                    Feature(R.drawable.ic_book_open, "${Skills.all.size} expert skills", "It opens the right guide by itself, like a pro would.")
-                    Feature(R.drawable.ic_image, "Pictures on request", "Ask for an image and it draws one.")
-                    Feature(R.drawable.ic_globe, "Web and your apps", "It can search the web and connect to apps like Notion or GitHub.")
+    Box(Modifier.fillMaxSize()) {
+        Ambient()
+        Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp)) {
+            Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.End) {
+                if (pager.currentPage < 3) TextButton({ scope.launch { pager.animateScrollToPage(3) } }) { Text("Skip", color = Muted) }
+            }
+            HorizontalPager(pager, Modifier.weight(1f)) { page ->
+                when (page) {
+                    0 -> Page(
+                        { Image(painterResource(R.drawable.logo), null, Modifier.size(140.dp)) },
+                        "Meet LocalRunner",
+                        "Your own AI assistant that lives on your phone. Ask it to write, explain, plan, translate, code and much more.",
+                    )
+                    1 -> Page(
+                        { IconTile(R.drawable.ic_shield_check, 88.dp) },
+                        "Private by design",
+                        "What you type stays on this phone. No account and no subscription. Once it's set up, chatting works even with no internet.",
+                    )
+                    2 -> Page({ IconTile(R.drawable.ic_sparkles, 88.dp) }, "Smart when it matters", null) {
+                        Feature(R.drawable.ic_book_open, "${Skills.all.size} expert skills", "It opens the right guide by itself, like a pro would.")
+                        Feature(R.drawable.ic_image, "Pictures on request", "Ask for an image and it draws one.")
+                        Feature(R.drawable.ic_globe, "Web and your apps", "It can search the web and connect to apps like Notion or GitHub.")
+                    }
+                    else -> Setup(importModel)
                 }
-                else -> Setup(importModel)
             }
-        }
-        Row(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalArrangement = Arrangement.Center) {
-            repeat(4) { i ->
-                val on = pager.currentPage == i
-                val w by animateDpAsState(if (on) 22.dp else 7.dp, label = "dot")
-                val c by animateColorAsState(if (on) Color.White else Line, label = "dot")
-                Box(Modifier.padding(horizontal = 4.dp).height(7.dp).width(w).background(c, CircleShape))
+            Row(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalArrangement = Arrangement.Center) {
+                repeat(4) { i ->
+                    val on = pager.currentPage == i
+                    val w by animateDpAsState(if (on) 22.dp else 7.dp, label = "dot")
+                    val c by animateColorAsState(if (on) Color.White else Line, label = "dot")
+                    Box(Modifier.padding(horizontal = 4.dp).height(7.dp).width(w).background(c, CircleShape))
+                }
             }
-        }
-        val last = pager.currentPage == 3
-        PrimaryButton(if (last) "Start chatting" else "Next", Modifier.fillMaxWidth()) {
-            if (last) done() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
+            val last = pager.currentPage == 3
+            PrimaryButton(if (last) "Start chatting" else "Next", Modifier.fillMaxWidth()) {
+                if (last) done() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
+            }
         }
     }
 }
