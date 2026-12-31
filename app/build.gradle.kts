@@ -72,4 +72,5 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.12.2")
     implementation("androidx.browser:browser:1.8.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")  // android.jar has only stubs of org.json
 }
