@@ -136,6 +136,7 @@ object App {
     var introDone by mutableStateOf(false)
     var nCtx by mutableIntStateOf(8192)
     var think by mutableStateOf(false)
+    var effort by mutableIntStateOf(1)  // 0 low, 1 medium, 2 high, 3 persistent (high, then checks and improves its answer)
     var expand by mutableStateOf(true)  // short task messages get a detailed prompt written first
     var imported by mutableStateOf<String?>(null)
     val servers = mutableStateListOf<Server>()
@@ -184,6 +185,7 @@ object App {
         introDone = prefs.getBoolean("intro", false)
         nCtx = prefs.getInt("ctx", 8192)
         think = prefs.getBoolean("think", false)
+        effort = prefs.getInt("effort", 1).coerceIn(0, 3)
         brainId = prefs.getString("brain", null) ?: BRAINS[0].id
         painterId = prefs.getString("painter", null) ?: PAINTERS[0].id
         expand = prefs.getBoolean("expand", true)
@@ -206,6 +208,7 @@ object App {
         putBoolean("intro", introDone)
         putInt("ctx", nCtx)
         putBoolean("think", think)
+        putInt("effort", effort)
         putString("brain", brainId)
         putString("painter", painterId)
         putBoolean("expand", expand)

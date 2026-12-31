@@ -1,6 +1,7 @@
 package com.localrunner
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -48,6 +49,9 @@ class AgentTest {
         assertEquals(emptyMap<String, String>(), toolArgs(""))
         assertEquals("ab c", strip("a<tool_call>x</tool_call>b <prompt>p</prompt>c", "<tool_call>", "</tool_call>").let { strip(it, "<prompt>", "</prompt>") })
         assertEquals("Here: ", strip("Here: <tool_call>still writing", "<tool_call>", "</tool_call>"))
+        assertTrue(isDone("DONE") && isDone(" done.") && isDone(""))
+        assertFalse(isDone("Done! Here is the improved version:\n" + "x".repeat(200)))
+        assertFalse(isDone("I fixed the bug in the jump code."))
     }
 
     @Test

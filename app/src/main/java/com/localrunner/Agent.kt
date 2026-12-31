@@ -113,6 +113,8 @@ object Agent {
     @Volatile private var stopped = false
     private var past: MutableList<JSONObject>? = null  // online AI: the chat so far; null = read it from msgs
     private val textTools = mutableSetOf<String>()  // online models that refused native tool calls
+    private val noEffort = mutableSetOf<String>()  // online models that refused an effort level
+    private var reviewStep = -1  // persistent mode: the step that answers the latest review request
 
 
     private fun instructions() = buildString {
@@ -158,20 +160,35 @@ object Agent {
                     withContext(llm) { reading { turns.forEach { feed(it) } } }
                 }
                 val hint = Skills.match(text).joinToString { it.name }
-                val ask = text.trim() + (if (hint.isEmpty()) "" else "\n\n(Matching skills: $hint)") +
+                val ask = text.trim() + (if (hint.isEmpty()) "" else "\n\n(Matching skills: $hint)") + EFFORT_HINT[App.effort] +
                     if (App.expand && wantsExpansion(text, hint.isNotEmpty())) EXPAND else ""
                 var next = listOf(chatMsg("user", ask))  // online AI: the next messages
                 var chunk = fmt.user(ask, App.think)
-                for (step in 0 until 12) {
+                val persistent = App.effort == 3
+                var reviews = 0  // persistent mode: rounds of checking and improving the answer
+                for (step in 0 until if (persistent) 30 else 12) {
                     val m = Msg("assistant").also { msgs += it }
+                    if (reviews > 0 && step == reviewStep) m.steps += Step("review", "Checked the answer and improved it")
                     status = ""
                     val (raw, native) = if (cloud != null) cloudTurn(cloud, next, m) else withContext(llm) { feed(chunk); generate(m) } to null
                     writing = ""
                     if (stopped) break
                     val calls = native ?: parseToolCalls(raw)
                     if (calls.isEmpty()) {
+                        if (reviews > 0 && step == reviewStep && isDone(m.text)) {
+                            m.text = ""
+                            m.thought = ""
+                            m.steps.clear()
+                            m.steps += Step("review", "Checked the answer: nothing left to improve")
+                            break
+                        }
                         showPasted(m)
-                        break
+                        if (!persistent || reviews == MAX_REVIEWS) break
+                        reviews++
+                        reviewStep = step + 1
+                        next = listOf(chatMsg("user", REVIEW))
+                        chunk = fmt.user(REVIEW, App.think)
+                        continue
                     }
                     val results = calls.map { c ->
                         m.steps += Tools.step(c)
@@ -259,13 +276,14 @@ object Agent {
         chat += add
         val key = p.id + "/" + p.model
         val native = key !in textTools
+        val effort = listOf("low", null, "high", "high")[App.effort]  // medium: the model's own default, nothing sent
         val sys = if (native) instructions()
             else Qwen35.system(Tools.schemas().map { it.toString() }, instructions()).removePrefix("<|im_start|>system\n").removeSuffix(END)
         val body = JSONArray().put(chatMsg("system", "$sys\n\nToday is ${LocalDate.now()}."))
         fitChat(chat, CLOUD_CHARS).forEach { body.put(it) }
         val reply = try {
             withContext(Dispatchers.IO) {
-                Cloud.chat(p, body, if (native) JSONArray(Tools.schemas()) else null) { think, answer, tool, args ->
+                Cloud.chat(p, body, if (native) JSONArray(Tools.schemas()) else null, effort.takeIf { key !in noEffort }) { think, answer, tool, args ->
                     val raw = if (answer.isEmpty()) think else "$think</think>$answer"
                     val file = if (tool != "create_file") "" else
                         writingLine(Regex("\"name\"\\s*:\\s*\"([^\"]+)\"").find(args)?.groupValues?.get(1), args.split("\\n").size - 1)
@@ -276,6 +294,12 @@ object Agent {
             if (stopped) return "" to null
             error("Couldn't reach ${p.name}. Check your internet connection.")
         } catch (e: IllegalStateException) {
+            // a model without effort levels: ask again without one
+            if (effort != null && key !in noEffort && e.message?.contains(Regex("reason|effort|unsupported|not supported|extra", RegexOption.IGNORE_CASE)) == true) {
+                noEffort += key
+                chat.subList(chat.size - add.size, chat.size).clear()
+                return cloudTurn(p, add, m)
+            }
             // Gemma and some small open models can't take tools: ask again with the tools described as text
             val first = add.first().getString("role") == "user"  // not mid-way, with tool calls already in the chat
             if (!native || !first || e.message?.contains(Regex("tool|function", RegexOption.IGNORE_CASE)) != true) throw e
@@ -511,6 +535,23 @@ fun fitChat(chat: List<JSONObject>, budget: Int): List<JSONObject> {
     }
     return out
 }
+
+/** Added to each request for low and high effort; online models with effort levels also get them natively. */
+val EFFORT_HINT = listOf(
+    "\n\n(Effort: low. Be quick: think briefly and answer in a few lines.)",
+    "",
+    "\n\n(Effort: high. Take your time: think it through step by step, check your work, and be thorough.)",
+    "\n\n(Effort: high. Take your time: think it through step by step, check your work, and be thorough.)",
+)
+
+/** Persistent mode: after each answer the AI checks it against the request and improves it, up to [MAX_REVIEWS] times. */
+const val MAX_REVIEWS = 3
+const val REVIEW = "(Persistent mode: review your last answer against my request like a strict expert. Check facts, logic, " +
+    "completeness, and for files or code that they really work. If anything is wrong, missing or clearly improvable, fix it now: " +
+    "use tools if needed and give the complete improved result, not a list of changes. If nothing can be improved, reply with only: DONE)"
+
+/** The AI's reply to a review says there's nothing left to improve. */
+fun isDone(answer: String) = answer.trim().let { it.isEmpty() || it.length < 120 && it.startsWith("DONE", ignoreCase = true) }
 
 const val EXPAND = "\n\n(Before anything else, even before a tool call, rewrite my request as a detailed, precise prompt for yourself inside <prompt></prompt>: " +
     "the goal, who it is for, the assumptions you make, every requirement and constraint, the steps, " +

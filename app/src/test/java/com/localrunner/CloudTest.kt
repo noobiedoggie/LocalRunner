@@ -54,7 +54,7 @@ class CloudTest {
     @Test
     fun streamsReasoningAndAnswer() {
         val seen = mutableListOf<Pair<String, String>>()
-        val reply = Cloud.chat(provider("good"), JSONArray().put(chatMsg("user", "hi")), null) { t, a, _, _ -> seen += t to a }
+        val reply = Cloud.chat(provider("good"), JSONArray().put(chatMsg("user", "hi")), null, null) { t, a, _, _ -> seen += t to a }
         assertEquals("Hello", reply.text)
         assertEquals("Hmm", reply.think)
         // updates are throttled, but the first piece and the whole answer are always shown
@@ -65,19 +65,20 @@ class CloudTest {
 
     @Test
     fun collectsNativeToolCalls() {
-        val reply = Cloud.chat(provider("good"), JSONArray().put(chatMsg("user", "hi")), JSONArray().put(org.json.JSONObject().put("type", "function")), { _, _, _, _ -> })
+        val reply = Cloud.chat(provider("good"), JSONArray().put(chatMsg("user", "hi")), JSONArray().put(org.json.JSONObject().put("type", "function")), "high", { _, _, _, _ -> })
         assertEquals(listOf("web_search", "run_js"), reply.calls.map { it.name })
         assertEquals(mapOf("query" to "lisbon"), reply.calls[0].args)
         assertEquals(mapOf("code" to "1+1", "n" to "2"), reply.calls[1].args)
         assertEquals(listOf("c1", "g2"), reply.calls.map { it.id })
         assertEquals("{\"google\":{\"thought_signature\":\"s\"}}", reply.calls[1].extra.toString())
+        assertTrue(body.contains("\"reasoning_effort\":\"high\""))
     }
 
     @Test
     fun plainErrors() {
-        val bad = runCatching { Cloud.chat(provider("bad"), JSONArray(), null) { _, _, _, _ -> } }.exceptionOrNull()
+        val bad = runCatching { Cloud.chat(provider("bad"), JSONArray(), null, null) { _, _, _, _ -> } }.exceptionOrNull()
         assertEquals("Test AI didn't accept the key. Check it in Settings.", bad?.message)
-        val mid = runCatching { Cloud.chat(provider("good"), JSONArray().put(chatMsg("user", "broken")), null) { _, _, _, _ -> } }.exceptionOrNull()
+        val mid = runCatching { Cloud.chat(provider("good"), JSONArray().put(chatMsg("user", "broken")), null, null) { _, _, _, _ -> } }.exceptionOrNull()
         assertEquals("Test AI: Provider returned error", mid?.message)
     }
 

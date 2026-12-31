@@ -55,10 +55,11 @@ object Cloud {
         }
     }
 
-    /** Streams one reply. [tools] go through the API's tool calling (null: none). [onDelta] gets the reasoning, the
+    /** Streams one reply. [tools] go through the API's tool calling (null: none); [effort] is low or high (null: the
+     *  model's default). [onDelta] gets the reasoning, the
      *  answer, and the name and arguments of the tool call being written, so far, about 20 times a second.
      *  Errors the user can act on are thrown as IllegalStateException; network trouble as IOException. */
-    fun chat(p: Provider, messages: JSONArray, tools: JSONArray?, onDelta: (String, String, String, String) -> Unit): Reply {
+    fun chat(p: Provider, messages: JSONArray, tools: JSONArray?, effort: String?, onDelta: (String, String, String, String) -> Unit): Reply {
         val c = open(p, p.key, "chat/completions")
         live = c
         try {
@@ -66,6 +67,8 @@ object Cloud {
             c.setRequestProperty("Content-Type", "application/json")
             val req = JSONObject().put("model", p.model.trim()).put("messages", messages).put("stream", true)
             if (tools != null) req.put("tools", tools)
+            // OpenRouter takes the effort its own way and passes it to each model in that model's form
+            if (effort != null) if (p.id == "openrouter") req.put("reasoning", JSONObject().put("effort", effort)) else req.put("reasoning_effort", effort)
             c.outputStream.use { it.write(req.toString().toByteArray()) }
             check(c, p)
             val think = StringBuilder()

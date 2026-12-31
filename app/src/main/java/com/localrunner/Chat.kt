@@ -322,6 +322,7 @@ private fun stepIcon(kind: String) = when (kind) {
     "generate_image" -> R.drawable.ic_image
     "create_file" -> R.drawable.ic_file_code
     "make_zip" -> R.drawable.ic_file_archive
+    "review" -> R.drawable.ic_sparkles
     else -> R.drawable.ic_plug
 }
 
@@ -377,6 +378,8 @@ private fun ImageMessage(m: Msg) {
     }
 }
 
+private val EFFORTS = listOf("Low", "Medium", "High", "Persistent")
+
 @Composable
 private fun Composer(input: String, onInput: (String) -> Unit, send: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp).glass(RoundedCornerShape(28.dp)).padding(6.dp)) {
@@ -402,6 +405,18 @@ private fun Composer(input: String, onInput: (String) -> Unit, send: () -> Unit)
                 Ico(R.drawable.ic_lightbulb, 16.dp, if (think) Color.Black else Muted)
                 Spacer(Modifier.width(6.dp))
                 Text("Think deeper", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (think) Color.Black else Muted)
+            }
+            Spacer(Modifier.width(8.dp))
+            val effort = App.effort
+            Row(
+                Modifier.clip(CircleShape).border(1.dp, Line, CircleShape)
+                    .clickable(onClickLabel = "Change effort") { App.effort = (effort + 1) % EFFORTS.size; App.save() }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Ico(R.drawable.ic_gauge, 16.dp, if (effort == 1) Muted else Color.White)
+                Spacer(Modifier.width(6.dp))
+                Text(EFFORTS[effort], fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (effort == 1) Muted else Color.White)
             }
             Spacer(Modifier.weight(1f))
             val busy = Agent.busy
