@@ -110,7 +110,7 @@ fun SettingsScreen(back: () -> Unit, open: (String) -> Unit, importModel: () -> 
                     color = Muted, fontSize = 14.sp, lineHeight = 20.sp,
                 )
                 Spacer(Modifier.height(14.dp))
-                Row(Modifier.fillMaxWidth().clip(CircleShape).background(Surface2).padding(4.dp)) {
+                Row(Modifier.fillMaxWidth().flatGlass(CircleShape).padding(4.dp)) {
                     listOf(4096 to "Short", 8192 to "Normal", 16384 to "Long", 32768 to "Max").forEach { (n, label) ->
                         val on = App.nCtx == n
                         Box(
@@ -216,7 +216,7 @@ private fun KeySheet(p: Provider, close: () -> Unit) {
             .onSuccess { models = it }
             .onFailure { problem = it.message ?: "Couldn't check the key" }
     }
-    Sheet(close) {
+    GlassSheet(close) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 LogoTile(p.name)
@@ -284,7 +284,7 @@ fun ModelPicker(close: () -> Unit) {
         Agent.switched()
         close()
     }
-    Sheet(close) {
+    GlassSheet(close) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).imePadding().padding(horizontal = 16.dp)) {
             Text("Choose a model", fontFamily = Serif, fontSize = 24.sp, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
             OutlinedTextField(
@@ -328,7 +328,7 @@ fun ModelPicker(close: () -> Unit) {
 @Composable
 private fun PickRow(title: String, sub: String?, on: Boolean, tap: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (on) Surface2 else Color.Transparent)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (on) Color.White.copy(alpha = 0.12f) else Color.Transparent)
             .clickable(onClick = tap).padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -436,7 +436,7 @@ private fun EntrySheet(c: Connector, close: () -> Unit) {
     var name by remember { mutableStateOf(c.name) }
     var url by remember { mutableStateOf(c.url) }
     var value by remember { mutableStateOf("") }
-    Sheet(close) {
+    GlassSheet(close) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (isCustom) IconTile(R.drawable.ic_plug) else LogoTile(c.name)
@@ -502,7 +502,7 @@ fun SkillsScreen(back: () -> Unit) {
                     color = Muted, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp),
                 )
                 Row(
-                    Modifier.fillMaxWidth().clip(CircleShape).background(Surface1).border(1.dp, Line, CircleShape).padding(start = 16.dp),
+                    Modifier.fillMaxWidth().flatGlass(CircleShape).padding(start = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Ico(R.drawable.ic_search, 18.dp, Dim)
@@ -526,7 +526,7 @@ fun SkillsScreen(back: () -> Unit) {
         }
     }
     open?.let { s ->
-        Sheet({ open = null }) {
+        GlassSheet({ open = null }) {
             Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
                 Text(s.title, fontFamily = Serif, fontSize = 26.sp)
                 Spacer(Modifier.height(4.dp))

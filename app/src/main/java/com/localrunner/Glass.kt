@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
@@ -53,7 +54,7 @@ private val GlassTint = Color(0x63272727)
 private val FlatBar = Color(0xFF121212)
 private val EdgeFade = listOf(Color.Black.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.45f), Color.Transparent)
 
-/** Frosted glass without the backdrop: buttons on cards, screenshots and older phones. */
+/** Frosted glass without the backdrop: cards inside scrolling content, screenshots and older phones. */
 fun Modifier.flatGlass(shape: Shape, fill: Float = 0.06f) = clip(shape)
     .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = fill + 0.05f), Color.White.copy(alpha = fill))))
     .border(1.dp, Rim, shape)
@@ -69,7 +70,7 @@ fun Modifier.glass(shape: Shape = CircleShape, smoke: Float = 0f, scale: () -> F
     return drawBackdrop(
         b, { shape },
         effects = {
-            blur((8f + 16f * smoke).dp.toPx())
+            blur((8f + 40f * smoke).dp.toPx())  // big smoky panels blur the text behind into a soft wash
             lens(14.dp.toPx(), 28.dp.toPx(), chromaticAberration = true)
         },
         highlight = { Highlight(width = 1.dp) },
@@ -81,35 +82,30 @@ fun Modifier.glass(shape: Shape = CircleShape, smoke: Float = 0f, scale: () -> F
     )
 }
 
-/**
- * A glass button that squishes when pressed and springs back, like iOS. Floating buttons are liquid glass;
- * [inCard] buttons sit on solid parts of the screen, which the glass can't see through, so they're frosted.
- */
+/** A glass control that squishes when pressed and springs back, like iOS. */
 @Composable
-fun Modifier.glassButton(shape: Shape = CircleShape, enabled: Boolean = true, inCard: Boolean = false, onClick: () -> Unit): Modifier {
+fun Modifier.glassButton(shape: Shape = CircleShape, enabled: Boolean = true, onClick: () -> Unit): Modifier {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val s by animateFloatAsState(if (pressed) 0.9f else 1f, spring(dampingRatio = 0.45f, stiffness = 500f), label = "press")
-    val look = if (inCard) graphicsLayer { scaleX = s; scaleY = s }.flatGlass(shape, 0.08f) else glass(shape, scale = { s })
-    return look.clip(shape).clickable(src, null, enabled, role = Role.Button, onClick = onClick)
+    return glass(shape, scale = { s }).clip(shape).clickable(src, null, enabled, role = Role.Button, onClick = onClick)
 }
 
 @Composable
 fun GlassIcon(id: Int, desc: String, onClick: () -> Unit) =
     Box(Modifier.size(46.dp).glassButton(onClick = onClick), contentAlignment = Alignment.Center) { Ico(id, 20.dp, desc = desc) }
 
-/** The black backdrop with soft colour glows, so the glass has light to catch and bend. */
+/** The black backdrop with soft white light, so there's something for the glass to catch. */
 @Composable
 fun Ambient() = Canvas(Modifier.fillMaxSize()) {
     drawRect(Color.Black)
-    fun glow(x: Float, y: Float, r: Float, color: Color, a: Float) {
+    fun glow(x: Float, y: Float, r: Float, a: Float) {
         val c = Offset(size.width * x, size.height * y)
-        drawCircle(Brush.radialGradient(listOf(color.copy(alpha = a), Color.Transparent), c, size.width * r), size.width * r, c)
+        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = a), Color.Transparent), c, size.width * r), size.width * r, c)
     }
-    glow(0.95f, 0.04f, 0.85f, Color(0xFF5E5CE6), 0.42f) // indigo
-    glow(0f, 0.42f, 0.75f, Color(0xFFBF5AF2), 0.26f) // purple
-    glow(0.9f, 0.72f, 0.8f, Color(0xFF64D2FF), 0.2f) // cyan
-    glow(0.15f, 1f, 0.75f, Color(0xFFFF9F0A), 0.2f) // orange
+    glow(0.9f, 0.08f, 0.85f, 0.13f)
+    glow(0f, 0.5f, 0.75f, 0.07f)
+    glow(0.75f, 0.92f, 0.9f, 0.09f)
 }
 
 /**
@@ -148,7 +144,12 @@ private fun Bar(backdrop: LayerBackdrop?, up: Boolean, insets: Modifier, content
     ) { CompositionLocalProvider(LocalBackdrop provides backdrop) { content() } }
 }
 
+val SheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+
+/** Bottom sheet as dark frosted glass. Sheets open in their own window, so they can't see the app behind them. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Sheet(close: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
-    ModalBottomSheet(close, containerColor = Surface1, content = content)
+fun GlassSheet(close: () -> Unit, content: @Composable ColumnScope.() -> Unit) = ModalBottomSheet(
+    close, Modifier.border(1.dp, Rim, SheetShape), shape = SheetShape,
+    containerColor = Color(0xEB141414), scrimColor = Color.Black.copy(alpha = 0.55f), content = content,
+)

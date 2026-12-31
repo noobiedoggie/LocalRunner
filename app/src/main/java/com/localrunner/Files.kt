@@ -89,7 +89,7 @@ fun saveCopy(ctx: Context, f: File): Boolean = runCatching {
 @Composable
 fun Action(icon: Int, text: String, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
-        Modifier.padding(end = 8.dp).glassButton(enabled = enabled, inCard = true, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.clip(CircleShape).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Ico(icon, 16.dp, Muted)

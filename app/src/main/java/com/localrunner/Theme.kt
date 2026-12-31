@@ -3,9 +3,9 @@ package com.localrunner
 import android.content.Context
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -29,7 +29,7 @@ import kotlinx.coroutines.delay
 
 val Surface1 = Color(0xFF111111)
 val Surface2 = Color(0xFF1C1C1C)
-val Line = Color(0xFF282828)
+val Line = Color(0x26FFFFFF)
 val Muted = Color(0xFF9A9A9A)
 val Dim = Color(0xFF5E5E5E)
 
@@ -81,21 +81,20 @@ fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean 
 
 @Composable
 fun SecondaryButton(text: String, modifier: Modifier = Modifier, icon: Int? = null, onClick: () -> Unit) {
-    Row(
-        modifier.height(46.dp).glassButton(inCard = true, onClick = onClick).padding(horizontal = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    OutlinedButton(
+        onClick, modifier.height(46.dp), shape = CircleShape, border = BorderStroke(1.dp, Rim),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White.copy(alpha = 0.07f), contentColor = Color.White),
     ) {
         icon?.let { Ico(it, 18.dp); Spacer(Modifier.width(8.dp)) }
         Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     }
 }
 
-/** Rounded dark panel used for every grouped block. */
+/** Rounded frosted-glass panel used for every grouped block. */
 @Composable
 fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
     Column(
-        modifier.fillMaxWidth().clip(shape).background(Surface1).border(1.dp, Line, shape)
+        modifier.fillMaxWidth().flatGlass(RoundedCornerShape(24.dp))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(16.dp),
         content = content,
     )
@@ -108,7 +107,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) =
 /** Square tile with an icon, like an app icon. */
 @Composable
 fun IconTile(id: Int, size: Dp = 44.dp, tint: Color = Color.White) {
-    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(Surface2), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).flatGlass(RoundedCornerShape(size * 0.28f), 0.08f), contentAlignment = Alignment.Center) {
         Ico(id, size * 0.5f, tint)
     }
 }
@@ -147,7 +146,7 @@ fun LogoTile(name: String, size: Dp = 44.dp) {
     val b = BRANDS[name]
     val shape = RoundedCornerShape(size * 0.28f)
     if (b == null) {
-        Box(Modifier.size(size).clip(shape).background(Surface2).border(1.dp, Line, shape), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(size).flatGlass(shape, 0.08f), contentAlignment = Alignment.Center) {
             Text(name.take(1).uppercase(), fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.SemiBold)
         }
         return
