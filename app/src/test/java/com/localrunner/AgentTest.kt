@@ -43,6 +43,11 @@ class AgentTest {
         assertEquals(Call("mcp_call", mapOf("server" to "GitHub", "arguments" to "{\"q\": \"a\nb\"}")), calls[0])
         assertEquals(Call("run_js", mapOf("code" to "1+1")), calls[1])
         assertEquals(emptyList<Call>(), parseToolCalls("<think>\n<tool_call>ignored</think>\n\nPlain answer."))
+        assertEquals(mapOf("q" to "a\"b", "o" to "{\"k\":1}"), toolArgs("""{"q":"a\"b","o":{"k":1}}"""))
+        assertEquals(emptyMap<String, String>(), toolArgs("{\"q\": \"cut of"))
+        assertEquals(emptyMap<String, String>(), toolArgs(""))
+        assertEquals("ab c", strip("a<tool_call>x</tool_call>b <prompt>p</prompt>c", "<tool_call>", "</tool_call>").let { strip(it, "<prompt>", "</prompt>") })
+        assertEquals("Here: ", strip("Here: <tool_call>still writing", "<tool_call>", "</tool_call>"))
     }
 
     @Test

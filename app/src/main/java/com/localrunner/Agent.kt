@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.localrunner.sd.Sd
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -102,7 +103,8 @@ object Agent {
     private var replay: List<String>? = null  // turns of a reopened chat, fed before the next message
 
     private val llm = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    // a failed side job (a screen update, a picture) shows its error instead of closing the app
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, e -> status = e.message ?: "Something went wrong" })
     private var loadedKey: String? = null
     private var baseKey: String? = null
     private var baseFile: File? = null
@@ -110,6 +112,7 @@ object Agent {
     private var open = false  // the last assistant turn still needs its <|im_end|>
     @Volatile private var stopped = false
     private var past: MutableList<JSONObject>? = null  // online AI: the chat so far; null = read it from msgs
+    private val textTools = mutableSetOf<String>()  // online models that refused native tool calls
 
 
     private fun instructions() = buildString {
@@ -157,15 +160,15 @@ object Agent {
                 val hint = Skills.match(text).joinToString { it.name }
                 val ask = text.trim() + (if (hint.isEmpty()) "" else "\n\n(Matching skills: $hint)") +
                     if (App.expand && wantsExpansion(text, hint.isNotEmpty())) EXPAND else ""
-                var next = ask  // online AI: the next user message
+                var next = listOf(chatMsg("user", ask))  // online AI: the next messages
                 var chunk = fmt.user(ask, App.think)
                 for (step in 0 until 12) {
                     val m = Msg("assistant").also { msgs += it }
                     status = ""
-                    val raw = if (cloud != null) cloudTurn(cloud, next, m) else withContext(llm) { feed(chunk); generate(m) }
+                    val (raw, native) = if (cloud != null) cloudTurn(cloud, next, m) else withContext(llm) { feed(chunk); generate(m) } to null
                     writing = ""
                     if (stopped) break
-                    val calls = parseToolCalls(raw)
+                    val calls = native ?: parseToolCalls(raw)
                     if (calls.isEmpty()) {
                         showPasted(m)
                         break
@@ -176,7 +179,8 @@ object Agent {
                         Tools.run(c) { out -> scope.launch { msgs += out } }
                     }
                     if (stopped) break
-                    next = results.joinToString("\n") { "<tool_response>\n$it\n</tool_response>" }
+                    next = if (native != null) calls.zip(results) { c, r -> JSONObject().put("role", "tool").put("tool_call_id", c.id).put("content", r) }
+                        else listOf(chatMsg("user", results.joinToString("\n") { "<tool_response>\n$it\n</tool_response>" }))
                     chunk = fmt.tools(results, App.think)
                 }
                 status = ""
@@ -244,30 +248,54 @@ object Agent {
         reset()
     }
 
-    /** One answer from the online AI [p]. [user] is the request or the tool results. The tool format is the
-     *  phone model's, as text, so the rest of the loop (parsing, file cards, the writing line) stays the same. */
-    private suspend fun cloudTurn(p: Provider, user: String, m: Msg): String {
+    /** One answer from the online AI [p] after the messages [add]: the request or the tool results. Tools go through
+     *  the API's tool calling, which each model writes in its own format; its calls come back second. A model that
+     *  refuses that gets the phone model's tool format as text (second value null), parsed like the phone's. */
+    private suspend fun cloudTurn(p: Provider, add: List<JSONObject>, m: Msg): Pair<String, List<Call>?> {
         val chat = past ?: msgs.dropLast(2)  // minus this request and its empty answer
             .filter { it.role == "user" || (it.role == "assistant" && it.text.isNotEmpty()) }
             .mapTo(mutableListOf()) { chatMsg(it.role, it.text) }
             .also { past = it }
-        chat += chatMsg("user", user)
-        val sys = Qwen35.system(Tools.schemas().map { it.toString() }, instructions())
-            .removePrefix("<|im_start|>system\n").removeSuffix(END) + "\n\nToday is ${LocalDate.now()}."
-        val body = JSONArray().put(chatMsg("system", sys))
+        chat += add
+        val key = p.id + "/" + p.model
+        val native = key !in textTools
+        val sys = if (native) instructions()
+            else Qwen35.system(Tools.schemas().map { it.toString() }, instructions()).removePrefix("<|im_start|>system\n").removeSuffix(END)
+        val body = JSONArray().put(chatMsg("system", "$sys\n\nToday is ${LocalDate.now()}."))
         fitChat(chat, CLOUD_CHARS).forEach { body.put(it) }
-        val text = try {
+        val reply = try {
             withContext(Dispatchers.IO) {
-                Cloud.chat(p, body) { think, answer ->
+                Cloud.chat(p, body, if (native) JSONArray(Tools.schemas()) else null) { think, answer, tool, args ->
                     val raw = if (answer.isEmpty()) think else "$think</think>$answer"
-                    scope.launch { show(m, raw, think.isNotEmpty()) }
+                    val file = if (tool != "create_file") "" else
+                        writingLine(Regex("\"name\"\\s*:\\s*\"([^\"]+)\"").find(args)?.groupValues?.get(1), args.split("\\n").size - 1)
+                    scope.launch { show(m, raw, think.isNotEmpty()); if (tool.isNotEmpty()) writing = file }
                 }
             }
         } catch (e: IOException) {
-            if (stopped) "" else error("Couldn't reach ${p.name}. Check your internet connection.")
+            if (stopped) return "" to null
+            error("Couldn't reach ${p.name}. Check your internet connection.")
+        } catch (e: IllegalStateException) {
+            // Gemma and some small open models can't take tools: ask again with the tools described as text
+            val first = add.first().getString("role") == "user"  // not mid-way, with tool calls already in the chat
+            if (!native || !first || e.message?.contains(Regex("tool|function", RegexOption.IGNORE_CASE)) != true) throw e
+            textTools += key
+            chat.subList(chat.size - add.size, chat.size).clear()
+            return cloudTurn(p, add, m)
         }
-        if (text.isNotEmpty()) chat += chatMsg("assistant", text)
-        return text
+        val calls = reply.calls.takeIf { native }
+        val said = JSONObject().put("role", "assistant")
+        if (reply.text.isNotEmpty()) said.put("content", reply.text)
+        if (!calls.isNullOrEmpty()) {
+            said.put("tool_calls", JSONArray(calls.map { c ->
+                JSONObject().put("id", c.id).put("type", "function").put("extra_content", c.extra)
+                    .put("function", JSONObject().put("name", c.name).put("arguments", JSONObject(c.args).toString()))
+            }))
+            // DeepSeek's thinking mode wants its reasoning back while it works through tool calls
+            if (p.id == "deepseek" && reply.think.isNotEmpty()) said.put("reasoning_content", reply.think)
+        }
+        if (said.length() > 1) chat += said
+        return reply.text to calls
     }
 
     /** Frees the phone model's RAM while an online AI answers. */
@@ -300,7 +328,7 @@ object Agent {
         }
         flush()
         var sum = 0
-        return out.reversed().takeWhile { sum += it.length; sum < App.nCtx }.reversed()
+        return out.asReversed().takeWhile { sum += it.length; sum < App.nCtx }.asReversed()
     }
 
     private fun reset() {
@@ -441,17 +469,18 @@ object Agent {
             m.plan = plan.groupValues[1].trim()
             m.planning = plan.groupValues[2].isEmpty()
         }
-        m.text = answer.replace(Regex("<prompt>[\\s\\S]*?(</prompt>|$)|<tool_call>[\\s\\S]*?(</tool_call>|$)"), "").trim()
+        m.text = strip(strip(answer, "<prompt>", "</prompt>"), "<tool_call>", "</tool_call>").trim()
         writing = raw.substringAfterLast("<tool_call>", "")
             .takeIf { "</tool_call>" !in it && "<function=create_file>" in it }
             ?.let { call ->
-                val name = Regex("<parameter=name>\\s*([^<\\n]+)").find(call)?.groupValues?.get(1)?.trim() ?: "a file"
-                val lines = call.substringAfter("<parameter=content>", "").count { it == '\n' }
-                "Writing $name" + if (lines > 1) " · $lines lines" else ""
+                writingLine(Regex("<parameter=name>\\s*([^<\\n]+)").find(call)?.groupValues?.get(1)?.trim(),
+                    call.substringAfter("<parameter=content>", "").count { it == '\n' })
             }.orEmpty()
         if (think && !done) status = "Thinking…"
         else if (status == "Thinking…") status = ""
     }
+
+    private fun writingLine(name: String?, lines: Int) = "Writing ${name ?: "a file"}" + if (lines > 1) " · $lines lines" else ""
 }
 
 // shortcut: about 12k tokens of chat, so free tiers with small per-minute limits (Groq) keep working;
@@ -461,19 +490,22 @@ const val CLOUD_CHARS = 48_000
 fun chatMsg(role: String, content: String): JSONObject = JSONObject().put("role", role).put("content", content)
 
 /** The newest messages within [budget] characters, starting at a user message (at least the last one), with
- *  neighbours of the same role merged: some providers reject two user or assistant messages in a row. */
+ *  neighbours of the same role merged: some providers reject two user or assistant messages in a row.
+ *  Tool calls and their results stay as they are: each result answers one call. */
 fun fitChat(chat: List<JSONObject>, budget: Int): List<JSONObject> {
     var start = chat.size
     var sum = 0
     for (i in chat.indices.reversed()) {
-        sum += chat[i].getString("content").length
+        sum += chat[i].optString("content").length + (chat[i].optJSONArray("tool_calls")?.toString()?.length ?: 0)
         if (sum > budget && start < chat.size) break
         if (chat[i].getString("role") == "user") start = i
     }
     val out = mutableListOf<JSONObject>()
     for (m in chat.drop(start)) {
         val last = out.lastOrNull()
-        if (last != null && last.getString("role") == m.getString("role")) {
+        if (last != null && last.getString("role") == m.getString("role") && last.has("content") && m.has("content") &&
+            m.getString("role") != "tool" && !last.has("tool_calls") && !m.has("tool_calls")
+        ) {
             out[out.lastIndex] = chatMsg(m.getString("role"), last.getString("content") + "\n\n" + m.getString("content"))
         } else out += m
     }

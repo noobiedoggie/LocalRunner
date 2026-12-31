@@ -10,6 +10,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.ByteArrayOutputStream
@@ -23,7 +24,31 @@ import java.util.zip.ZipOutputStream
 import kotlin.coroutines.resume
 import kotlin.random.Random
 
-data class Call(val name: String, val args: Map<String, String>)
+/** [id] links an online AI's native tool call to its result; empty for calls written as text. [extra] is what the
+ *  provider wants back with the call (Gemini 3's thought signature). */
+data class Call(val name: String, val args: Map<String, String>, val id: String = "", val extra: Any? = null)
+
+/** A native tool call's JSON arguments as the strings the tools take; bad JSON gives none. */
+fun toolArgs(json: String): Map<String, String> = try {
+    val o = JSONObject(json.ifBlank { "{}" })
+    o.keys().asSequence().associateWith { k -> o.get(k).let { it as? String ?: it.toString() } }
+} catch (e: JSONException) {
+    emptyMap()
+}
+
+/** [s] without its [open]…[close] blocks; an unclosed one runs to the end. indexOf, not a regex: this runs on every
+ *  streamed piece, and Android's regex engine can overflow its stack on a lazy match across a long file. */
+fun strip(s: String, open: String, close: String): String = buildString {
+    var i = 0
+    while (true) {
+        val a = s.indexOf(open, i)
+        if (a < 0) { append(s, i, s.length); break }
+        append(s, i, a)
+        val b = s.indexOf(close, a + open.length)
+        if (b < 0) break
+        i = b + close.length
+    }
+}
 
 /** Qwen3.5 tool calls: <tool_call><function=NAME><parameter=KEY>value</parameter></function></tool_call>.
  *  An unclosed call at the very end (stopped by EOG) still counts. */

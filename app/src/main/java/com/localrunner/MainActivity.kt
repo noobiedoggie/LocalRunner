@@ -15,7 +15,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -55,6 +58,17 @@ private fun Root() {
         }
     }
     val importModel = { pick.launch(arrayOf("*/*")) }
+    var crash by remember { mutableStateOf(App.lastCrash()) }
+    crash?.let { report ->
+        AlertDialog(
+            onDismissRequest = { crash = null },
+            containerColor = Surface1,
+            title = { Text("LocalRunner closed unexpectedly") },
+            text = { Text("Copy the report and send it so it can be fixed.", color = Muted) },
+            confirmButton = { TextButton({ copy(ctx, report); crash = null }) { Text("Copy report", color = Color.White) } },
+            dismissButton = { TextButton({ crash = null }) { Text("Close", color = Muted) } },
+        )
+    }
     BackHandler(screen != "chat" && screen != "intro") { screen = if (screen == "settings") "chat" else "settings" }
     Crossfade(screen, animationSpec = tween(220), label = "screen") { s ->
         when (s) {

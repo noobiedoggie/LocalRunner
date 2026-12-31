@@ -1,11 +1,15 @@
 package com.localrunner
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -140,10 +144,37 @@ object App {
 
     var askNotify: () -> Unit = {}
 
+    /** Why the app closed last time, if it crashed or froze, once, so the user can send it. Java crashes are saved by
+     *  init's handler; native crashes and freezes come from Android's own record (Android 11+). */
+    fun lastCrash(): String? {
+        val f = File(ctx.filesDir, "crash.txt")
+        val saved = runCatching { f.readText() }.getOrNull().also { f.delete() }
+        val exit = if (Build.VERSION.SDK_INT < 30) null else runCatching {
+            ctx.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 1).firstOrNull()
+        }.getOrNull()?.takeIf { it.timestamp > prefs.getLong("seen_exit", 0) }
+        exit?.let { prefs.edit { putLong("seen_exit", it.timestamp) } }
+        if (saved != null) return saved
+        val what = when (exit?.reason) {
+            ApplicationExitInfo.REASON_CRASH -> "Crash"
+            ApplicationExitInfo.REASON_CRASH_NATIVE -> "Native crash"
+            ApplicationExitInfo.REASON_ANR -> "Froze (not responding)"
+            else -> return null
+        }
+        // a native crash's record is binary: keep its readable parts (the library and function names)
+        val trace = runCatching { exit!!.traceInputStream?.use { String(it.readBytes(), Charsets.ISO_8859_1) } }.getOrNull().orEmpty()
+            .replace(Regex("[^\\x20-\\x7E\\n]+"), " ").take(12_000)
+        return "$what: ${exit!!.description}\n\n$trace"
+    }
+
     fun init(c: Context) {
         if (::ctx.isInitialized) return
         ctx = c.applicationContext
         prefs = ctx.getSharedPreferences("lr", Context.MODE_PRIVATE)
+        val system = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching { File(ctx.filesDir, "crash.txt").writeText(Log.getStackTraceString(e)) }
+            system?.uncaughtException(t, e)
+        }
         // a download started by the old system downloader: drop it, Get starts it again with the faster one
         prefs.all.keys.filter { it.startsWith("dl_") }.forEach { k ->
             runCatching { ctx.getSystemService(android.app.DownloadManager::class.java).remove(prefs.getLong(k, -1)) }

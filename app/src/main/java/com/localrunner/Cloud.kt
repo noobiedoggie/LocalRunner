@@ -10,6 +10,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** An online AI with an OpenAI-style chat API. [keys] is the page where the user makes a key. */
+/** One answer: the text, the reasoning, and the tools it calls (native tool calling only). */
+class Reply(val text: String, val think: String, val calls: List<Call>)
+
 class Provider(val id: String, val name: String, val about: String, val base: String, val default: String, val keys: String) {
     var key by mutableStateOf("")
     var model by mutableStateOf(default)
@@ -52,18 +55,24 @@ object Cloud {
         }
     }
 
-    /** Streams one reply; [onDelta] gets the reasoning and the answer so far. Returns the answer.
+    /** Streams one reply. [tools] go through the API's tool calling (null: none). [onDelta] gets the reasoning, the
+     *  answer, and the name and arguments of the tool call being written, so far, about 20 times a second.
      *  Errors the user can act on are thrown as IllegalStateException; network trouble as IOException. */
-    fun chat(p: Provider, messages: JSONArray, onDelta: (String, String) -> Unit): String {
+    fun chat(p: Provider, messages: JSONArray, tools: JSONArray?, onDelta: (String, String, String, String) -> Unit): Reply {
         val c = open(p, p.key, "chat/completions")
         live = c
         try {
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")
-            c.outputStream.use { it.write(JSONObject().put("model", p.model.trim()).put("messages", messages).put("stream", true).toString().toByteArray()) }
+            val req = JSONObject().put("model", p.model.trim()).put("messages", messages).put("stream", true)
+            if (tools != null) req.put("tools", tools)
+            c.outputStream.use { it.write(req.toString().toByteArray()) }
             check(c, p)
             val think = StringBuilder()
             val text = StringBuilder()
+            val calls = mutableListOf<Part>()
+            var shown = 0L
+            fun emit() = calls.lastOrNull().let { onDelta(think.toString(), text.toString(), it?.name.orEmpty(), it?.args?.toString().orEmpty()) }
             c.inputStream.bufferedReader().useLines { lines ->
                 for (line in lines) {
                     if (!line.startsWith("data:")) continue  // ": keep-alive" comments and blank lines
@@ -75,13 +84,38 @@ object Cloud {
                     // a JSON null is not a String, so missing and null fields are both skipped
                     ((d.opt("reasoning") ?: d.opt("reasoning_content")) as? String)?.let { think.append(it) }
                     (d.opt("content") as? String)?.let { text.append(it) }
-                    onDelta(think.toString(), text.toString())
+                    d.optJSONArray("tool_calls")?.let { addCalls(calls, it) }
+                    // fast models send hundreds of pieces a second: redrawing each one froze the screen
+                    val now = System.nanoTime()
+                    if (now - shown > 50_000_000) { shown = now; emit() }
                 }
             }
-            return text.toString()
+            emit()
+            val stamp = System.currentTimeMillis()
+            return Reply(text.toString(), think.toString(), calls.filter { it.name.isNotEmpty() }.mapIndexed { i, t ->
+                Call(t.name, toolArgs(t.args.toString()), t.id.ifEmpty { "call_${stamp}_$i" }, t.extra)
+            })
         } finally {
             live = null
             c.disconnect()
+        }
+    }
+
+    private class Part(var id: String = "", var name: String = "", val args: StringBuilder = StringBuilder(), var extra: Any? = null)
+
+    /** Tool calls stream in pieces keyed by index; Gemini sends each call whole and without one. */
+    private fun addCalls(into: MutableList<Part>, pieces: JSONArray) {
+        for (i in 0 until pieces.length()) {
+            val tc = pieces.optJSONObject(i) ?: continue
+            val at = if (tc.has("index")) tc.optInt("index") else into.size
+            if (at !in 0..63) continue
+            while (into.size <= at) into += Part()
+            val part = into[at]
+            (tc.opt("id") as? String)?.let { if (it.isNotEmpty()) part.id = it }
+            tc.opt("extra_content")?.let { part.extra = it }
+            val f = tc.optJSONObject("function") ?: continue
+            (f.opt("name") as? String)?.let { if (it.isNotEmpty()) part.name = it }
+            f.opt("arguments")?.let { if (it != JSONObject.NULL) part.args.append(it) }
         }
     }
 
